@@ -226,6 +226,20 @@ When the changes apply: from the upgrade to this update on, by any path (the
 guide's command, the Version Management page or automatic updates). The
 webmail page loads its new script by itself.
 
+### Fixed later in build 21 (2026-11-29)
+- A website suspended by CyberPanel 3.0.7 or older shows the suspension page
+  again after an upgrade. Those versions wrote the page
+  (`websiteFunctions/suspension.html`) into the panel directory when they
+  first suspended a website, and every upgrade since dropped it, so such a
+  website answered "404 Not Found" until it was suspended or restored again.
+  The upgrade now keeps the page, including changes made to it by hand, and
+  where an earlier upgrade already removed it while a website still uses it,
+  puts the default suspension page back before it restarts OpenLiteSpeed.
+  No website file is changed.
+
+When the change applies: on the upgrade to this update, by any path (the
+guide's command, the Version Management page or automatic updates).
+
 ## v3.0.20 (build 20) — 2026-11-25
 
 Upgrades started from the panel (Version Management → Upgrade) finish like a
