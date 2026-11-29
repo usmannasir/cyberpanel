@@ -19,7 +19,8 @@ source = Path(__file__).with_name('upgrade.py').read_text()
 helper_names = {'_copy_path', 'activate_source', 'preserve_installation_state',
                 'protect_private_files', 'prune_previous_installations',
                 '_literal_installed_apps', 'preserve_installed_plugins',
-                '_literal_cookie_hardening', 'merge_cookie_hardening'}
+                '_literal_cookie_hardening', 'merge_cookie_hardening',
+                'restore_legacy_suspension_page'}
 module = types.ModuleType('upgrade_source_under_test')
 module.__dict__.update(os=os, shutil=shutil, tempfile=tempfile, ast=ast, re=re,
                        contextmanager=contextmanager, preserving_csf=lambda: False,
@@ -392,7 +393,8 @@ class UpgradeEntryPointTests(unittest.TestCase):
                                            if isinstance(node, ast.ClassDef) and node.name == 'Upgrade'))
         upgrade_class.body = [node for node in upgrade_class.body
                               if isinstance(node, ast.FunctionDef)
-                              and node.name in ('downloadAndUpgrade', 'backupCriticalFiles', 'warn')]
+                              and node.name in ('downloadAndUpgrade', 'backupCriticalFiles', 'warn',
+                                                'restoreLegacySuspensionPage')]
         tree = ast.fix_missing_locations(TestPaths().visit(
             ast.Module(body=[upgrade_class], type_ignores=[])))
         # Never execute a relocated installer test while a live installation path remains.
@@ -417,6 +419,7 @@ class UpgradeEntryPointTests(unittest.TestCase):
             setattr(self.upgrade, method, lambda: None)
         self.clone_ok = True
         self.checkout_ok = True
+        self.clone_files = {}
         self.upgrade.executioner = self.execute
         self.chown = patch('upgrade_source_under_test.os.chown').start()
         self.addCleanup(patch.stopall)
@@ -434,6 +437,8 @@ class UpgradeEntryPointTests(unittest.TestCase):
             self.write(destination / 'new_source.py', 'new application')
             self.write(destination / 'CyberCP/settings.py',
                        "INSTALLED_APPS = ['new_app']\nDATABASES = {'default': {}, 'rootdb': {}}\n")
+            for relative, content in self.clone_files.items():
+                self.write(destination / relative, content)
             return True
         if 'checkout' in argv:
             return self.checkout_ok
@@ -623,6 +628,29 @@ class UpgradeEntryPointTests(unittest.TestCase):
         self.assertEqual((1, None), self.upgrade.downloadAndUpgrade(None, 'v3.0.6'))
         self.assertTrue(config.is_file())
         self.assertEqual(original, config.read_text())
+
+    def test_suspension_page_of_older_releases_is_carried_across(self):
+        page = self.current / 'websiteFunctions/suspension.html'
+        self.write(page, 'administrator page')
+        self.clone_files = {'websiteFunctions/suspension-default.html': 'release page'}
+        self.assertEqual((1, None), self.upgrade.downloadAndUpgrade(None, 'v3.0.6'))
+        self.assertEqual('administrator page', page.read_text())
+        self.assertTrue((self.current / 'new_source.py').is_file())
+
+    def test_lost_suspension_page_is_restored_for_a_website_that_names_it(self):
+        self.write(self.root / 'lsws/conf/vhosts/old.example/vhost.conf',
+                   'context /cyberpanel_suspension_page.html {\n'
+                   '  location                        /usr/local/CyberCP/websiteFunctions/suspension.html\n'
+                   '}\n')
+        self.clone_files = {'websiteFunctions/suspension-default.html': 'release page'}
+        self.assertEqual((1, None), self.upgrade.downloadAndUpgrade(None, 'v3.0.6'))
+        self.assertEqual('release page', (self.current / 'websiteFunctions/suspension.html').read_text())
+
+    def test_no_suspension_page_is_added_when_no_website_names_it(self):
+        self.write(self.root / 'lsws/conf/vhosts/new.example/vhost.conf', 'docRoot $VH_ROOT/public_html\n')
+        self.clone_files = {'websiteFunctions/suspension-default.html': 'release page'}
+        self.assertEqual((1, None), self.upgrade.downloadAndUpgrade(None, 'v3.0.6'))
+        self.assertFalse((self.current / 'websiteFunctions/suspension.html').exists())
 
     def test_backup_paths_are_structured_and_do_not_flatten_directory_files(self):
         self.write(self.current / '.git/config', 'git configuration')

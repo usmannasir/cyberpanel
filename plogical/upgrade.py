@@ -445,6 +445,43 @@ def preserve_installation_state(current, staged, backed_up_files):
         _copy_path(backup, os.path.join(staged, relative))
 
 
+def restore_legacy_suspension_page(root, vhost_root):
+    """Give websites that CyberPanel 3.0.7 or older suspended their page back.
+
+    Those releases wrote websiteFunctions/suspension.html into the panel's
+    directory the first time a website was suspended, and pointed the
+    website's vhost.conf at it. The file is not part of the source; it is
+    carried across with the other private state (backupCriticalFiles). An
+    upgrade that did not do so left such a website answering 404 until it
+    was suspended or restored again. Where the page is missing from the
+    panel tree `root` and a website in vhost_root still names it, the tree's
+    own default page (3.0.8 and later) is put there. Returns True when it
+    did that.
+    """
+    page = os.path.join(root, 'websiteFunctions', 'suspension.html')
+    default = os.path.join(root, 'websiteFunctions', 'suspension-default.html')
+    if os.path.lexists(page) or not os.path.isfile(default):
+        return False
+    named = re.compile(r'^[ \t]*location[ \t]+/usr/local/CyberCP/websiteFunctions/'
+                       r'suspension\.html[ \t]*$', re.M)
+    try:
+        names = sorted(os.listdir(vhost_root))
+    except FileNotFoundError:
+        return False
+    for name in names:
+        config = os.path.join(vhost_root, name, 'vhost.conf')
+        if not os.path.isfile(config):
+            continue
+        with open(config, encoding='utf-8', errors='replace') as stream:
+            if named.search(stream.read()):
+                break
+    else:
+        return False
+    shutil.copyfile(default, page)
+    os.chmod(page, 0o644)
+    return True
+
+
 def _literal_cookie_hardening(source, label):
     """Read supported cookie flags without executing existing settings code."""
     names = {'SESSION_COOKIE_SECURE', 'CSRF_COOKIE_SECURE',
@@ -4657,6 +4694,18 @@ passdb {
             Upgrade.stdOut('Unable to record optional service state: %s' % msg, 0)
 
     @staticmethod
+    def restoreLegacySuspensionPage(root):
+        """restore_legacy_suspension_page for the panel tree `root`; reported, never fatal."""
+        try:
+            if restore_legacy_suspension_page(root, '/usr/local/lsws/conf/vhosts'):
+                Upgrade.stdOut('Restored the suspension page that websites suspended by '
+                               'CyberPanel 3.0.7 or older show.', 0)
+        except Exception as error:
+            Upgrade.warn('The suspension page of websites suspended by CyberPanel 3.0.7 or older '
+                         'was not restored: %s. Such a website answers 404 until it is suspended '
+                         'or un-suspended again.' % error)
+
+    @staticmethod
     def backupCriticalFiles():
         """Backup all critical configuration files before upgrade"""
         import tempfile
@@ -4676,6 +4725,9 @@ passdb {
             '/usr/local/CyberCP/baseTemplate/static/baseTemplate/custom/',
             '/usr/local/CyberCP/public/phpmyadmin/config.inc.php',
             '/usr/local/CyberCP/rainloop/data/_data_/',
+            # Written by 3.0.7 and older at the first suspension, shown by the
+            # websites they suspended, possibly edited by the administrator.
+            '/usr/local/CyberCP/websiteFunctions/suspension.html',
         ]
         
         # Backup Imunify360 directories and configuration
@@ -4776,6 +4828,8 @@ passdb {
                     Upgrade.stdOut('Installing the signed release commit ' + pinned, 0)
 
                 preserve_installation_state(installation, staged, backed_up_files)
+                # Only where the installed tree had no default page to restore it from.
+                Upgrade.restoreLegacySuspensionPage(staged)
                 preserved_plugins = preserve_installed_plugins(installation, staged)
                 if preserved_plugins:
                     Upgrade.stdOut('Preserved registered plugins: ' + ', '.join(preserved_plugins))
@@ -6070,6 +6124,9 @@ pm.max_spare_servers = 3
         os.environ.setdefault('GIT_TERMINAL_PROMPT', '0')
         has_ols = os.path.exists('/usr/local/lsws/bin/openlitespeed')
         if has_ols:
+            # Before the bundle step restarts OpenLiteSpeed: a page put back
+            # after it would not be served until the next restart.
+            Upgrade.restoreLegacySuspensionPage('/usr/local/CyberCP')
             with ols_upgrade_lock():
                 # A vendor core left beside our module by a package update is
                 # repaired by the bundle transaction; any other invalid state stops here.
