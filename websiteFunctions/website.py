@@ -5413,12 +5413,76 @@ StrictHostKeyChecking no
                 json_data = json.dumps(data_ret)
                 return HttpResponse(json_data)
 
-            return self.submitWebsiteCreation(admin.pk, data)
+            return self._finalize_api_website_creation(
+                self.submitWebsiteCreation(admin.pk, data)
+            )
 
         except BaseException as msg:
             data_ret = {'createWebSiteStatus': 0, 'error_message': str(msg), "existsStatus": 0}
             json_data = json.dumps(data_ret)
             return HttpResponse(json_data)
+
+    @staticmethod
+    def _read_status_file(status_path):
+        """Read status text from a temporary status file, falling back to ProcessUtilities on permission errors."""
+        try:
+            if os.path.exists(status_path):
+                with open(status_path, 'r') as status_file:
+                    return status_file.read()
+        except PermissionError:
+            ok, content = ProcessUtilities.outputExecutioner(
+                f'cat {shlex.quote(status_path)}',
+                retRequired=True,
+            )
+            if ok and content:
+                return content
+        except OSError:
+            return ''
+        return ''
+
+    def _finalize_api_website_creation(self, response, max_attempts=60, poll_interval=1):
+        """Poll async website creation status so API callers do not get false success on failure."""
+        try:
+            resp_data = json.loads(response.content.decode('utf-8'))
+        except (AttributeError, UnicodeDecodeError, json.JSONDecodeError):
+            return response
+
+        if not isinstance(resp_data, dict):
+            return response
+
+        temp_status_path = resp_data.get('tempStatusPath')
+        if resp_data.get('createWebSiteStatus') != 1 or not temp_status_path:
+            return response
+
+        last_status = ''
+        for attempt in range(max_attempts):
+            last_status = self._read_status_file(temp_status_path)
+            if '[200]' in last_status:
+                return response
+            if '[404]' in last_status:
+                data_ret = {
+                    'status': 0,
+                    'createWebSiteStatus': 0,
+                    'error_message': last_status.strip(),
+                    'tempStatusPath': temp_status_path,
+                }
+                return HttpResponse(json.dumps(data_ret))
+            if attempt < max_attempts - 1:
+                time.sleep(poll_interval)
+
+        cleaned_status = last_status.strip()
+        error_message = (
+            f'Website creation timed out (last status: {cleaned_status})'
+            if cleaned_status
+            else 'Website creation timed out without status output.'
+        )
+        data_ret = {
+            'status': 0,
+            'createWebSiteStatus': 0,
+            'error_message': error_message,
+            'tempStatusPath': temp_status_path,
+        }
+        return HttpResponse(json.dumps(data_ret))
 
     def searchWebsitesJson(self, currentlACL, userID, searchTerm):
 
