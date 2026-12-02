@@ -291,16 +291,16 @@ exit 0
 
     def test_validation_expects_the_django_pinned_for_the_runtime_python(self):
         pins = ('Django==5.2.20; python_version >= "3.10"\n'
-                "Django==4.2.14 ; python_version<'3.10'  # Python 3.9\n")
-        for python, django, status in (('3012', '5.2.20', 0), ('3010', '5.2.20', 0), ('3009', '4.2.14', 0),
-                                       ('3012', '4.2.14', 1), ('3009', '5.2.20', 1)):
+                "Django==4.2.30 ; python_version<'3.10'  # Python 3.9\n")
+        for python, django, status in (('3012', '5.2.20', 0), ('3010', '5.2.20', 0), ('3009', '4.2.30', 0),
+                                       ('3012', '4.2.30', 1), ('3009', '5.2.20', 1), ('3009', '4.2.14', 1)):
             with self.subTest(python=python, django=django):
                 result = self.validate(pins, FAKE_PYTHON_VERSION=python, FAKE_DJANGO=django)
                 self.assertEqual(status, result.returncode, result.stdout + result.stderr)
 
     def test_the_release_requirements_pin_one_django_per_python(self):
         release = (ROOT / 'requirments.txt').read_text()
-        for python, django in (('3010', '5.2.20'), ('3012', '5.2.20'), ('3009', '4.2.14')):
+        for python, django in (('3010', '5.2.20'), ('3012', '5.2.20'), ('3009', '4.2.30')):
             with self.subTest(python=python):
                 result = self.validate(release, FAKE_PYTHON_VERSION=python, FAKE_DJANGO=django)
                 self.assertEqual(0, result.returncode, result.stdout + result.stderr)
