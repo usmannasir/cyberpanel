@@ -51,6 +51,43 @@ class OLSUpgradeFailure(RuntimeError):
     """The current OLS state or bundle failed validation or installation."""
 
 
+class DatabaseServerRefused(RuntimeError):
+    """The Django this release installs would refuse the panel's database server."""
+
+
+def release_django_database_needs(version_id, python_version):
+    """The oldest database servers the Django of this release accepts, or None.
+
+    requirments.txt, which serves the systems whose VERSION_ID starts with 22,
+    24, 26, 9 or 10 (as in cyberpanel_upgrade.sh and plogical/panelRuntime.py),
+    installs Django 5.2 on Python 3.10 and later. Django 5.2 refuses MariaDB
+    before 10.5 and MySQL before 8.0.11 when it connects
+    (django/db/backends/mysql/features.py). None: the panel keeps a Django that
+    accepts the database server it already has.
+    plogical/test_database_version_gate.py keeps this in step with requirments.txt.
+    """
+    if version_id[:2].replace('.', '') not in ('22', '24', '26', '9', '10'):
+        return None
+    if tuple(python_version[:2]) < (3, 10):
+        return None
+    return {'MariaDB': (10, 5), 'MySQL': (8, 0, 11)}
+
+
+def database_server_refusal(server_version, needs):
+    """Why to stop for a server whose SELECT VERSION() is server_version, or None."""
+    found = re.match(r'\s*(\d+)\.(\d+)\.(\d+)', server_version or '')
+    if not found:
+        raise ValueError('unrecognised version %r' % (server_version or '')[:60])
+    name = 'MariaDB' if 'mariadb' in server_version.lower() else 'MySQL'
+    have = tuple(int(part) for part in found.groups())
+    if have >= needs[name]:
+        return None
+    return ('Upgrade stopped before any change: this CyberPanel release moves the panel to Django 5.2, '
+            'which needs MariaDB 10.5 or MySQL 8.0.11 or later. The panel database server runs %s %s. '
+            'Upgrade the database server first, then run this upgrade again. The server keeps its '
+            'current CyberPanel version.' % (name, '.'.join(str(part) for part in have)))
+
+
 class OLSNewWebsiteFault(OLSUpgradeFailure):
     """The configuration check was refused only for websites that gained an error during this run.
 
@@ -2528,6 +2565,67 @@ $cfg['Servers'][$i]['LogoutURL'] = 'phpmyadminsignin.php?logout';
         except BaseException as msg:
             Upgrade.stdOut(str(msg))
             return 0, 0
+
+    @staticmethod
+    def checkDatabaseServerForDjango(os_release='/etc/os-release', python='/usr/local/CyberCP/bin/python'):
+        """Stop before anything changes when this release's Django would refuse the database server.
+
+        The panel would not start after such an upgrade. A server that keeps
+        its Django is not checked; for one that would get Django 5.2, a database
+        server whose version cannot be read stops the upgrade too.
+        """
+        version_id = ''
+        try:
+            with open(os_release) as source:
+                for line in source:
+                    if line.startswith('VERSION_ID='):
+                        version_id = line.split('=', 1)[1].strip().strip('"\'')
+                        break
+        except OSError:
+            pass
+        # The interpreter that receives the release's requirements on an upgrade from the panel.
+        try:
+            answer = subprocess.run([python, '-I', '-c', 'import sys; print(sys.version_info[0], sys.version_info[1])'],
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                    universal_newlines=True, timeout=60, check=True).stdout.split()
+            python_version = (int(answer[0]), int(answer[1]))
+        except Exception:
+            python_version = tuple(sys.version_info[:2])
+        needs = release_django_database_needs(version_id, python_version)
+        if needs is None:
+            return None
+        connection, cursor = Upgrade.setupConnection()
+        if connection == 0:
+            server_version = None
+            reason = 'no connection with the account in /etc/cyberpanel/mysqlPassword'
+        else:
+            try:
+                cursor.execute('SELECT VERSION()')
+                server_version = str(cursor.fetchone()[0])
+                reason = None
+            except Exception as error:
+                server_version, reason = None, str(error).splitlines()[0][:200] if str(error) else type(error).__name__
+            finally:
+                try:
+                    connection.close()
+                except Exception:
+                    pass
+        if server_version is not None:
+            try:
+                refusal = database_server_refusal(server_version, needs)
+            except ValueError as error:
+                reason = str(error)
+            else:
+                if refusal:
+                    raise DatabaseServerRefused(refusal)
+                Upgrade.stdOut('Database server %s accepted by the Django of this release.' % server_version, 0)
+                return server_version
+        raise DatabaseServerRefused(
+            'Upgrade stopped before any change: this CyberPanel release moves the panel to Django 5.2, which '
+            'needs MariaDB 10.5 or MySQL 8.0.11 or later, and the version of the panel database server could '
+            'not be read (%s). Make sure the database server is running and reachable with the account in '
+            '/etc/cyberpanel/mysqlPassword, then run this upgrade again. The server keeps its current '
+            'CyberPanel version.' % reason)
 
     @staticmethod
     def waitForDatabaseReady(attempts=30, delay=2):
@@ -6115,6 +6213,9 @@ pm.max_spare_servers = 3
         requireCSFMigration()
         if branch.find('SoftUpgrade') > -1:
             Upgrade.startPanelUpgradeLog()
+            # Upgrades from the panel and automatic updates; cyberpanel_upgrade.sh
+            # checks the same before a command-line upgrade changes anything.
+            Upgrade.checkDatabaseServerForDjango()
         # git waits on a stalled HTTPS transfer for as long as the connection
         # stays open. When GitHub accepts connections but sends nothing, a
         # transfer below 1 KB/s for a minute now fails like an unreachable
@@ -7490,6 +7591,9 @@ def main():
     except OLSUpgradeFailure as error:
         print(str(error), file=sys.stderr)
         sys.exit(78)  # EX_CONFIG: another Python environment cannot repair the OLS installation.
+    except DatabaseServerRefused as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(69)  # EX_UNAVAILABLE: the database server must be upgraded first.
 
 
 if __name__ == "__main__":
