@@ -240,6 +240,22 @@ webmail page loads its new script by itself.
 When the change applies: on the upgrade to this update, by any path (the
 guide's command, the Version Management page or automatic updates).
 
+### Fixed later in build 21 (2026-12-02)
+- Servers with many websites can upgrade again. Before it changes anything,
+  the upgrade checks the OpenLiteSpeed configuration in an isolated copy of
+  the system, and that check had 30 seconds. On a busy CloudLinux 8 server
+  with 299 websites it needs about 45 seconds there, far longer than a plain
+  `openlitespeed -t`, so the upgrade stopped with "Command
+  '['/usr/local/lsws/bin/openlitespeed', '-t']' timed out after 30 seconds"
+  although the configuration had no errors. The check now gets 120 seconds
+  plus 0.3 seconds for each website declared in `httpd_config.conf`, at most
+  30 minutes, and `CYBERPANEL_OLS_TEST_TIMEOUT=<seconds>` (30 to 3600) sets
+  the limit by hand. The limit only stops a check that hangs: a finished
+  check is judged exactly as before.
+
+When the change applies: on the upgrade to this update, by any path (the
+guide's command, the Version Management page or automatic updates).
+
 ## v3.0.20 (build 20) — 2026-11-25
 
 Upgrades started from the panel (Version Management → Upgrade) finish like a
