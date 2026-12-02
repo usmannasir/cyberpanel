@@ -1267,13 +1267,54 @@ Download_Requirement() {
   return 1
 }
 
+# Print the Django version a requirements file pins for one interpreter. A pin
+# may carry a python_version marker (Django 5.2 needs Python 3.10, so
+# requirments.txt pins another release for Python 3.9); the first pin whose
+# marker holds for that interpreter applies, as for pip. A marker of another
+# kind prints nothing, so the check fails instead of guessing.
+Required_Django_Version() {
+  local runtime_python="$1"
+  local requirements_file="$2"
+  local line marker operator wanted limit have=''
+  local pin='^Django==([^[:space:];]+)[[:space:]]*(;(.*))?$'
+  local condition='^[[:space:]]*python_version[[:space:]]*(<=|>=|==|!=|<|>)[[:space:]]*["'"'"']([0-9]+)\.([0-9]+)["'"'"'][[:space:]]*$'
+
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%%#*}"
+    line="${line%"${line##*[![:space:]]}"}"
+    [[ "$line" =~ $pin ]] || continue
+    wanted="${BASH_REMATCH[1]}"
+    marker="${BASH_REMATCH[3]}"
+    if [[ -n "${marker//[[:space:]]/}" ]]; then
+      [[ "$marker" =~ $condition ]] || return 1
+      operator="${BASH_REMATCH[1]}"
+      limit=$(( 10#${BASH_REMATCH[2]} * 1000 + 10#${BASH_REMATCH[3]} ))
+      if [[ -z "$have" ]]; then
+        have=$(env -u PYTHONHOME -u PYTHONPATH "$runtime_python" -c 'import sys; print(sys.version_info[0] * 1000 + sys.version_info[1])' 2>/dev/null) || return 1
+        [[ "$have" =~ ^[0-9]+$ ]] || return 1
+      fi
+      case "$operator" in
+        '<') (( have < limit )) ;;
+        '<=') (( have <= limit )) ;;
+        '>') (( have > limit )) ;;
+        '>=') (( have >= limit )) ;;
+        '==') (( have == limit )) ;;
+        '!=') (( have != limit )) ;;
+      esac || continue
+    fi
+    printf '%s\n' "$wanted"
+    return 0
+  done < "$requirements_file"
+  return 1
+}
+
 Validate_Python_Requirements() {
   local runtime_python="$1"
   local requirements_file="$2"
   local expected_django
   local actual_django
 
-  expected_django=$(sed -n 's/^Django==\([^[:space:]]*\).*$/\1/p' "$requirements_file" | head -n 1)
+  expected_django=$(Required_Django_Version "$runtime_python" "$requirements_file")
   if [[ -z "$expected_django" ]]; then
     echo -e "[$(date +"%Y-%m-%d %H:%M:%S")] ERROR: No pinned Django version found in $requirements_file" | tee -a /var/log/cyberpanel_upgrade_debug.log
     return 1

@@ -37,6 +37,7 @@ command_args=$(printf '%s' "$*" | tr '\\n' ' ')
 printf '%s|%s|%s|%s\n' "$0" "$command_args" "${PYTHONHOME-unset}" "${PYTHONPATH-unset}" >> "$AUDIT_TRACE"
 case "$*" in
   *'sys.version_info[0] != 3'*) exit "${FAKE_INTERPRETER_EXIT:-0}" ;;
+  *'sys.version_info[0] * 1000'*) printf '%s\n' "${FAKE_PYTHON_VERSION:-3012}"; exit "${FAKE_PYTHON_VERSION_EXIT:-0}" ;;
   '-m pip --version') exit "${FAKE_PIP_MISSING:-0}" ;;
   '-m ensurepip --upgrade') exit "${FAKE_ENSUREPIP_EXIT:-0}" ;;
   *'--no-deps filelock<4'*) exit "${FAKE_FILELOCK_INSTALL_EXIT:-0}" ;;
@@ -98,7 +99,7 @@ chmod 755 lswsgi
 
     def run_shell(self, code, **environment):
         definitions = '\n'.join(self.function(name) for name in (
-            'Run_Upgrade_Command', 'Validate_Python_Requirements',
+            'Run_Upgrade_Command', 'Required_Django_Version', 'Validate_Python_Requirements',
             'Install_Panel_Runtime_Requirements', 'Install_CyberCP_Runtime_Python_Requirements',
             'Download_Requirement', 'Build_Panel_LSWSGI', 'Repair_Pip_Filelock_Compatibility',
             'Backup_Panel_Runtime', 'Restore_Panel_Runtime'))
@@ -282,6 +283,39 @@ exit 0
                          {'FAKE_BOOTSTRAP_EXIT':9}):
             with self.subTest(scenario=scenario):
                 self.assertNotEqual(0, self.install_system(**scenario).returncode)
+
+    def validate(self, text, **environment):
+        self.requirements.write_text(text)
+        return self.run_shell('Validate_Python_Requirements %s %s' %
+                              (shlex.quote(str(self.runtime)), shlex.quote(str(self.requirements))), **environment)
+
+    def test_validation_expects_the_django_pinned_for_the_runtime_python(self):
+        pins = ('Django==5.2.20; python_version >= "3.10"\n'
+                "Django==4.2.14 ; python_version<'3.10'  # Python 3.9\n")
+        for python, django, status in (('3012', '5.2.20', 0), ('3010', '5.2.20', 0), ('3009', '4.2.14', 0),
+                                       ('3012', '4.2.14', 1), ('3009', '5.2.20', 1)):
+            with self.subTest(python=python, django=django):
+                result = self.validate(pins, FAKE_PYTHON_VERSION=python, FAKE_DJANGO=django)
+                self.assertEqual(status, result.returncode, result.stdout + result.stderr)
+
+    def test_the_release_requirements_pin_one_django_per_python(self):
+        release = (ROOT / 'requirments.txt').read_text()
+        for python, django in (('3010', '5.2.20'), ('3012', '5.2.20'), ('3009', '4.2.14')):
+            with self.subTest(python=python):
+                result = self.validate(release, FAKE_PYTHON_VERSION=python, FAKE_DJANGO=django)
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
+    def test_pins_without_a_marker_never_ask_the_interpreter_its_version(self):
+        self.assertEqual(0, self.validate('Django==4.2.14\n', FAKE_PYTHON_VERSION_EXIT=5).returncode)
+        self.assertNotIn('version_info[0] * 1000', self.trace.read_text())
+
+    def test_an_unreadable_marker_or_python_version_fails_validation(self):
+        for text, environment in (('Django==5.2.20; sys_platform == "linux"\n', {}),
+                                  ('Django==5.2.20; python_version >= "3.10"\n', {'FAKE_PYTHON_VERSION_EXIT': 5}),
+                                  ('Django==5.2.20; python_version >= "3.10"\n', {'FAKE_PYTHON_VERSION': 'x'}),
+                                  ('Django==5.2.20; python_version >= "3.10"\n', {'FAKE_PYTHON_VERSION': '3009'})):
+            with self.subTest(text=text, environment=environment):
+                self.assertNotEqual(0, self.validate(text, FAKE_DJANGO='5.2.20', **environment).returncode)
 
     def test_system_pep_retry_preserves_final_status(self):
         self.assertEqual(0, self.install_system(FAKE_FAIL_FIRST_INSTALL=1).returncode)
