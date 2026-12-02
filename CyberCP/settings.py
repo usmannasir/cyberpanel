@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/1.11/ref/settings/
 """
 
 import os
+import django
 from django.utils.translation import gettext_lazy as _
 
 # Load environment variables from .env file
@@ -174,6 +175,12 @@ DATABASES = {
 }
 DATABASE_ROUTERS = ['backup.backupRouter.backupRouter']
 
+# The primary key Django adds to a model that declares none. These tables were
+# created with a 32-bit AutoField; naming it keeps that schema whatever Django's
+# default is (Django 6.0 makes it BigAutoField) and answers models.W042. Apps that
+# set default_auto_field in apps.py (aiScanner, emailDelivery, multiServer) keep theirs.
+DEFAULT_AUTO_FIELD = 'django.db.models.AutoField'
+
 # Password validation
 # https://docs.djangoproject.com/en/1.11/ref/settings/#auth-password-validators
 
@@ -201,7 +208,10 @@ TIME_ZONE = 'UTC'
 
 USE_I18N = True
 
-USE_L10N = True
+# Django 4.0 made localized formatting the default and Django 5.0 removed this
+# setting. requirments-old.txt still installs Django 3.1, where it is off by default.
+if django.VERSION < (4, 0):
+    USE_L10N = True
 
 USE_TZ = True
 
