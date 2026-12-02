@@ -4,6 +4,7 @@ import json
 import mmap
 import os
 from pathlib import Path
+import re
 import secrets
 import stat
 import struct
@@ -14,6 +15,40 @@ import tempfile
 
 RUNTIME = Path('/tmp/lshttpd')
 MARKER = b'cyberpanel_lsi_api_abi_v1'
+
+# A native test reads every declared virtual host, so its time grows with their
+# number, and inside the private namespace it is far slower than a plain -t: a
+# busy CloudLinux 8 server with 299 virtual hosts needed 42-45 s there (about
+# 0.15 s each) against under 2 s for a plain -t, so a fixed 30 s limit refused
+# every upgrade. The limit only stops a hung test: a finished result is judged
+# exactly the same whatever it took, so it errs on the generous side.
+BASE_TIMEOUT = 120
+PER_VHOST_TIMEOUT = 0.3
+MAX_TIMEOUT = 1800
+MIN_OVERRIDE = 30
+OVERRIDE_LIMIT = 3600
+OUTER_MARGIN = 45  # unshare, interpreter start-up and the overlay mounts around the test
+VHOST = re.compile(rb'^[ \t]*(?:virtualhost|member)[ \t]+\S', re.MULTILINE | re.IGNORECASE)
+
+
+def config_test_timeout(binary):
+    """Seconds one native `openlitespeed -t` may take on this server.
+
+    CYBERPANEL_OLS_TEST_TIMEOUT (whole seconds) overrides the estimate, kept
+    between MIN_OVERRIDE and OVERRIDE_LIMIT.
+    """
+    override = os.environ.get('CYBERPANEL_OLS_TEST_TIMEOUT', '').strip()
+    if override:
+        try:
+            return min(max(int(override), MIN_OVERRIDE), OVERRIDE_LIMIT)
+        except ValueError:
+            pass
+    try:
+        with open(str(Path(binary).parent.parent / 'conf' / 'httpd_config.conf'), 'rb') as config:
+            hosts = len(VHOST.findall(config.read()))
+    except OSError:
+        hosts = 0
+    return min(BASE_TIMEOUT + int(hosts * PER_VHOST_TIMEOUT), MAX_TIMEOUT)
 
 
 def custom_core(binary):
@@ -76,7 +111,8 @@ def private_test(binary, scratch, parent_namespace):
         if libc.inotify_add_watch(descriptor, os.fsencode(ledger), 0x20 | 0x400) < 0:
             raise OSError(ctypes.get_errno(), 'Cannot observe diagnostic ledger')
         result = subprocess.run([str(binary), '-t'], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                timeout=30, env=dict(os.environ, LSWS_HOME=str(binary.parent.parent) + '/'))
+                                timeout=config_test_timeout(binary),
+                                env=dict(os.environ, LSWS_HOME=str(binary.parent.parent) + '/'))
         try:
             events = os.read(descriptor, 65536)
         except BlockingIOError:
@@ -99,15 +135,16 @@ def private_test(binary, scratch, parent_namespace):
 
 def validate(binary):
     binary = Path(binary).absolute()
+    limit = config_test_timeout(binary)
     if not custom_core(binary):
         return subprocess.run([str(binary), '-t'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
-                              timeout=30, env=dict(os.environ, LSWS_HOME=str(binary.parent.parent) + '/'))
+                              timeout=limit, env=dict(os.environ, LSWS_HOME=str(binary.parent.parent) + '/'))
     check_runtime()
     with tempfile.TemporaryDirectory(prefix='ols-config-proof-', dir='/var/tmp') as scratch:
         probe = subprocess.run([
             'unshare', '--mount', '--propagation', 'private', sys.executable, '-IB',
             str(Path(__file__).resolve()), '--private', str(binary), scratch, os.readlink('/proc/self/ns/mnt'),
-        ], stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=75)
+        ], stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=limit + OUTER_MARGIN)
     if probe.returncode:
         raise RuntimeError('Cannot verify native OLS diagnostics: ' + (probe.stderr or probe.stdout).strip()[-1000:])
     code, output = json.loads(probe.stdout)

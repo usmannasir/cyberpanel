@@ -321,8 +321,8 @@ OLS_Validation_Refused() {
 
 OLS_Custom_Config_Test() (
   local work pin blob
-  pin=1ffa5803288bba5296d1b57ac1264670ca260bc5e6e2b3f436105cd689b85d9d
-  blob=f0a7b30a5f5641fd635cfa27664c08ab53dd4e01
+  pin=43e8eb91da6c6c24e5d70a434f7028c156293ee5e843cc57a974331a6e9582eb
+  blob=8478aef232f726b192df8bc1a5364c6456adb760
   work=$(mktemp -d) || exit 78
   trap 'rm -rf -- "$work"' EXIT
   if ! OLS_Pinned_Helper "$work/olsNativeValidation.py" olsNativeValidation.py "$pin" \

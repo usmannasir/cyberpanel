@@ -57,3 +57,60 @@ class DiagnosticLedgerTests(unittest.TestCase):
         self.runtime.symlink_to(self.root)
         with self.assertRaisesRegex(RuntimeError, 'linked'):
             native.check_runtime()
+
+
+class TestTimeoutTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        (self.root / 'bin').mkdir()
+        (self.root / 'conf').mkdir()
+        self.binary = self.root / 'bin' / 'openlitespeed'
+        environment = patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop('CYBERPANEL_OLS_TEST_TIMEOUT', None)
+
+    def configure(self, hosts):
+        blocks = ''.join('virtualhost site%d.example {\n  vhRoot /home/site%d.example\n}\n' % (n, n)
+                         for n in range(hosts))
+        (self.root / 'conf' / 'httpd_config.conf').write_text('serverName x\n' + blocks)
+
+    def test_base_limit_without_readable_configuration(self):
+        self.assertEqual(native.config_test_timeout(self.binary), native.BASE_TIMEOUT)
+
+    def test_limit_scales_with_virtual_hosts_and_is_capped(self):
+        self.configure(10)
+        self.assertEqual(native.config_test_timeout(self.binary), 123)
+        self.configure(299)  # the server whose 42-45 s test hit the old 30 s limit
+        self.assertEqual(native.config_test_timeout(self.binary), 209)
+        self.configure(40000)
+        self.assertEqual(native.config_test_timeout(self.binary), native.MAX_TIMEOUT)
+
+    def test_override_is_bounded_and_invalid_values_are_ignored(self):
+        self.configure(299)
+        for value, expected in (('600', 600), ('5', 30), ('99999', 3600), ('abc', 209), ('', 209)):
+            with self.subTest(value=value):
+                os.environ['CYBERPANEL_OLS_TEST_TIMEOUT'] = value
+                self.assertEqual(native.config_test_timeout(self.binary), expected)
+
+    def test_native_runs_receive_the_scaled_limits(self):
+        self.configure(299)
+        calls = []
+
+        def fake_run(command, **options):
+            calls.append((command, options.get('timeout')))
+            return native.subprocess.CompletedProcess(command, 0, '', '')
+
+        with patch.object(native.subprocess, 'run', fake_run), \
+                patch.object(native, 'custom_core', return_value=False):
+            native.validate(self.binary)
+        self.assertEqual(calls[-1][1], 209)
+        with patch.object(native.subprocess, 'run', fake_run), \
+                patch.object(native, 'custom_core', return_value=True), \
+                patch.object(native, 'check_runtime'), \
+                patch.object(native.json, 'loads', return_value=(0, '')):
+            native.validate(self.binary)
+        self.assertEqual(calls[-1][0][0], 'unshare')
+        self.assertEqual(calls[-1][1], 209 + native.OUTER_MARGIN)
