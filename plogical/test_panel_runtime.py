@@ -1,4 +1,5 @@
 """An upgrade from the panel page installs the release's requirements and panel server binary."""
+import json
 import os
 import shutil
 import subprocess
@@ -55,6 +56,35 @@ class RequirementsCheckTests(Fixture):
         except ImportError:
             self.skipTest('packaging is not installed')
         self.assertEqual([], self.unmet('cyberpanel-surely-absent==1.0; python_version < "3"\n'))
+
+    def test_a_python_version_marker_is_read_without_packaging(self):
+        # Python 3.6 (AlmaLinux 8) or a bare virtualenv may lack packaging.
+        requirements = self.write('requirements.txt',
+                                  'cyberpanel-surely-absent==1.0; python_version < "3.0"\n'
+                                  "cyberpanel-surely-absent2==1.0 ; python_version>='3.0'\n"
+                                  'cyberpanel-surely-absent3==1.0; os_name == "posix"\n')
+        hidden = 'import sys\nsys.modules["packaging"] = None\n'
+        result = subprocess.run([sys.executable, '-I', '-c', hidden + panelRuntime.CHECK, str(requirements)],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+        self.assertEqual(0, result.returncode, result.stderr)
+        # A marker it cannot read counts as unmet, so pip runs and decides.
+        self.assertEqual(["cyberpanel-surely-absent2==1.0 ; python_version>='3.0'",
+                          'cyberpanel-surely-absent3==1.0; os_name == "posix"'], json.loads(result.stdout))
+
+    def test_the_release_pins_one_django_for_this_python(self):
+        django = [line for line in (ROOT / 'requirments.txt').read_text().splitlines()
+                  if line.startswith('Django==')]
+        self.assertEqual(2, len(django))
+        for hidden in ('', 'import sys\nsys.modules["packaging"] = None\n'):
+            with self.subTest(packaging=not hidden):
+                requirements = self.write('requirements.txt', '\n'.join(django) + '\n')
+                result = subprocess.run([sys.executable, '-I', '-c', hidden + panelRuntime.CHECK, str(requirements)],
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+                self.assertEqual(0, result.returncode, result.stderr)
+                # The pin for the other Python is never checked, whatever Django
+                # this interpreter has.
+                other = 'Django==4.2.' if sys.version_info >= (3, 10) else 'Django==5.2.'
+                self.assertEqual([], [line for line in json.loads(result.stdout) if line.startswith(other)])
 
     def test_a_check_that_cannot_run_is_an_error_not_an_empty_list(self):
         with self.assertRaisesRegex(RuntimeError, 'could not be checked'):

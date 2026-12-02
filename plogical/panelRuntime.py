@@ -45,6 +45,20 @@ try:
 except ImportError:
     Marker = SpecifierSet = None
 
+PYTHON_VERSION = re.compile(r"\s*python_version\s*(<=|>=|==|!=|<|>)\s*[\x22']([0-9]+)\.([0-9]+)[\x22']\s*$")
+
+def applies(marker):
+    if Marker is not None:
+        return Marker(marker).evaluate()
+    # Without packaging only the python_version form the release files use
+    # is read (requirments.txt pins Django by Python version).
+    match = PYTHON_VERSION.match(marker)
+    if not match:
+        raise ValueError('unreadable marker: ' + marker)
+    have, limit = sys.version_info[:2], (int(match.group(2)), int(match.group(3)))
+    return {'<': have < limit, '<=': have <= limit, '>': have > limit,
+            '>=': have >= limit, '==': have == limit, '!=': have != limit}[match.group(1)]
+
 unmet = []
 with open(sys.argv[1], encoding='utf-8') as source:
     for raw in source:
@@ -54,7 +68,7 @@ with open(sys.argv[1], encoding='utf-8') as source:
         requirement, _, marker = line.partition(';')
         match = re.match(r'([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*(.*)$', requirement.strip())
         try:
-            if marker.strip() and Marker is not None and not Marker(marker.strip()).evaluate():
+            if marker.strip() and not applies(marker.strip()):
                 continue
             have = installed.get(key(match.group(1))) if match else None
             wanted = match.group(3).strip() if match else ''
