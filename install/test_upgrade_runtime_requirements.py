@@ -99,7 +99,7 @@ chmod 755 lswsgi
 
     def run_shell(self, code, **environment):
         definitions = '\n'.join(self.function(name) for name in (
-            'Run_Upgrade_Command', 'Required_Django_Version', 'Validate_Python_Requirements',
+            'Run_Upgrade_Command', 'Required_Django_Version', 'Validate_Python_Requirements', 'Release_Requirements_Name',
             'Install_Panel_Runtime_Requirements', 'Install_CyberCP_Runtime_Python_Requirements',
             'Download_Requirement', 'Build_Panel_LSWSGI', 'Repair_Pip_Filelock_Compatibility',
             'Backup_Panel_Runtime', 'Restore_Panel_Runtime'))

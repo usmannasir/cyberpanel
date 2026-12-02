@@ -1238,16 +1238,100 @@ Build_Panel_LSWSGI() {
   return "$build_status"
 }
 
+# The release's requirements file for this system (plogical/panelRuntime.py
+# requirements_name chooses the same for upgrades started from the panel).
+Release_Requirements_Name() {
+  if [[ "$Server_OS_Version" = "22" || "$Server_OS_Version" = "24" || "$Server_OS_Version" = "26" \
+      || "$Server_OS_Version" = "9" || "$Server_OS_Version" = "10" ]]; then
+    echo requirments.txt
+  else
+    echo requirments-old.txt
+  fi
+}
+
+# Django 5.2, which requirments.txt installs on Python 3.10 and later, refuses
+# MariaDB before 10.5 and MySQL before 8.0.11 when it connects, so the upgraded
+# panel would not start. Stop before anything changes; the server keeps its
+# current release. A server that keeps its Django is not checked. For one that
+# would get Django 5.2, a database server whose version cannot be read stops the
+# upgrade too. plogical/upgrade.py (checkDatabaseServerForDjango) does the same
+# for upgrades started from the panel.
+Check_Database_For_Django() {
+  local runtime_python="${CyberPanel_Python:-/usr/bin/python3}"
+  local python_version interpreter answer='' status=3 check
+  [[ "$(Release_Requirements_Name)" = requirments.txt ]] || return 0
+  python_version=$(env -u PYTHONHOME -u PYTHONPATH "$runtime_python" -c 'import sys; print(sys.version_info[0] * 1000 + sys.version_info[1])' 2>/dev/null)
+  if [[ ! "$python_version" =~ ^[0-9]+$ ]]; then
+    echo "Upgrade stopped before any change: $runtime_python did not report its version, so the Django this upgrade installs is not known." >&2
+    return 1
+  fi
+  (( python_version >= 3010 )) || return 0
+  # Exit 0: accepted, 1: too old, 2: version not readable, 3: no MySQLdb in this interpreter.
+  check=$(cat <<'PYTHON'
+import json, re, sys
+try:
+    import MySQLdb
+except Exception:
+    sys.exit(3)
+needs = {'MariaDB': (10, 5), 'MySQL': (8, 0, 11)}
+try:
+    with open('/etc/cyberpanel/mysqlPassword') as source:
+        data = source.read()
+    try:
+        admin = json.loads(data)
+    except ValueError:
+        admin = None
+    if isinstance(admin, dict):
+        options = {'host': admin['mysqlhost'], 'port': int(admin.get('mysqlport') or 3306),
+                   'user': admin['mysqluser'], 'passwd': admin['mysqlpassword']}
+    else:
+        options = {'user': 'root', 'passwd': data.split('\n', 1)[0]}
+    connection = MySQLdb.connect(connect_timeout=15, **options)
+    try:
+        cursor = connection.cursor()
+        cursor.execute('SELECT VERSION()')
+        text = str(cursor.fetchone()[0])
+    finally:
+        connection.close()
+    found = re.match(r'\s*(\d+)\.(\d+)\.(\d+)', text)
+    if not found:
+        raise ValueError('unrecognised version %r' % text[:60])
+except Exception as error:
+    print(str(error).splitlines()[0][:200] if str(error) else type(error).__name__)
+    sys.exit(2)
+name = 'MariaDB' if 'mariadb' in text.lower() else 'MySQL'
+have = tuple(int(part) for part in found.groups())
+print('%s %s' % (name, '.'.join(str(part) for part in have)))
+sys.exit(0 if have >= needs[name] else 1)
+PYTHON
+)
+  for interpreter in /usr/local/CyberCP/bin/python /usr/local/CyberPanel/bin/python "$runtime_python"; do
+    [[ -x "$interpreter" ]] || continue
+    answer=$(env -u PYTHONHOME -u PYTHONPATH "$interpreter" -c "$check" 2>&1)
+    status=$?
+    [[ "$status" -eq 3 ]] || break
+  done
+  case "$status" in
+    0)
+      echo "Database server $answer accepted by the Django of this release."
+      return 0 ;;
+    1)
+      echo "Upgrade stopped before any change: this CyberPanel release moves the panel to Django 5.2, which needs MariaDB 10.5 or MySQL 8.0.11 or later. The panel database server runs $answer. Upgrade the database server first, then run this upgrade again. The server keeps its current CyberPanel version." >&2 ;;
+    3)
+      echo "Upgrade stopped before any change: this CyberPanel release moves the panel to Django 5.2, which needs MariaDB 10.5 or MySQL 8.0.11 or later, and no Python with the MySQL client module was found to read the version of the panel database server. The server keeps its current CyberPanel version." >&2 ;;
+    *)
+      echo "Upgrade stopped before any change: this CyberPanel release moves the panel to Django 5.2, which needs MariaDB 10.5 or MySQL 8.0.11 or later, and the version of the panel database server could not be read (${answer:-no answer}). Make sure the database server is running and reachable with the account in /etc/cyberpanel/mysqlPassword, then run this upgrade again. The server keeps its current CyberPanel version." >&2 ;;
+  esac
+  return 1
+}
+
 Download_Requirement() {
   local requirements_file="${1:-/usr/local/requirments.txt}"
   local temporary_requirements
-  local requirements_name=requirments-old.txt
+  local requirements_name
   local attempt
 
-  if [[ "$Server_OS_Version" = "22" || "$Server_OS_Version" = "24" || "$Server_OS_Version" = "26" \
-      || "$Server_OS_Version" = "9" || "$Server_OS_Version" = "10" ]]; then
-    requirements_name=requirments.txt
-  fi
+  requirements_name=$(Release_Requirements_Name)
   temporary_requirements=$(mktemp "${requirements_file}.download.XXXXXX") || return 1
   for attempt in {1..50}; do
     if Run_Upgrade_Command wget -O "$temporary_requirements" "${Git_Content_URL}/${Branch_Name}/${requirements_name}" \
@@ -2385,6 +2469,10 @@ Check_Server_IP "$@"
 Protect_Custom_OLS_From_Packages || exit 1
 
 Check_OS
+
+# Before any repository, package, Python or panel change (the exit trap releases
+# the OpenLiteSpeed holds set just above).
+Check_Database_For_Django || exit 69
 
 Check_Provider
 
