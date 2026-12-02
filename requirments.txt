@@ -7,9 +7,10 @@ cloudflare==2.20.0
 cryptography==43.0.0
 cffi
 # Django 5.2 LTS needs Python 3.10 or later. Python 3.9 (AlmaLinux, Rocky, RHEL and
-# CloudLinux 9, openEuler 22.03) keeps the Django it has today until its runtime is decided.
+# CloudLinux 9, openEuler 22.03) gets 4.2.30, the last 4.2 release (7 Apr 2026); 4.2
+# receives no further fixes, so those systems are to move to a newer Python later.
 Django==5.2.20; python_version >= "3.10"
-Django==4.2.14; python_version < "3.10"
+Django==4.2.30; python_version < "3.10"
 docker==7.1.0
 google-api-core==2.19.1
 google-api-python-client==2.139.0
