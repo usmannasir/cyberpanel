@@ -211,8 +211,11 @@ def remove_duplicate_copies(requirements, python=PYTHON, log=print, run=subproce
     did until this release) leaves the old copy's metadata and files beside
     the new. pip and the requirements check read whichever metadata comes
     first, which can name the pinned version while the files are another one.
-    The pinned distributions are downloaded first, so a failed download changes
-    nothing; then every copy is removed and the download is installed.
+    Wheels of the pinned distributions are prepared first, so a failed download
+    or build changes nothing; then every copy is removed and the wheels are
+    installed. pip wheel builds a wheel from a release published only as source
+    (cloudflare 2.20.0), whose build needs setuptools from the package index; the
+    offline install of a source release could not get it (u22, 3 Dec 2026).
     """
     found = duplicate_copies(requirements, python)
     if not found:
@@ -222,8 +225,8 @@ def remove_duplicate_copies(requirements, python=PYTHON, log=print, run=subproce
         % ', '.join(names))
     lines = [entry['line'] for entry in found]
     with tempfile.TemporaryDirectory(prefix='cyberpanel-requirements-') as downloads:
-        pip(run, python, ['download', '--default-timeout=120', '--retries=3', '--no-deps',
-                          '--dest', downloads] + lines, 'downloading ' + ', '.join(lines))
+        pip(run, python, ['wheel', '--default-timeout=120', '--retries=3', '--no-deps',
+                          '--wheel-dir', downloads] + lines, 'preparing wheels of ' + ', '.join(lines))
         for entry in found:
             for _ in range(entry['copies']):
                 pip(run, python, ['uninstall', '--yes', entry['name']], 'removing ' + entry['name'])
