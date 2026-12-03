@@ -264,17 +264,30 @@ def install_requirements(root=ROOT, python=PYTHON, name=None, log=print, run=sub
         raise RuntimeError('the release has no %s' % os.path.basename(requirements))
     missing = unmet_requirements(requirements, python)
     if not missing:
-        require_pinned_django(requirements, python)
-        return {'state': 'current', 'file': os.path.basename(requirements)}
+        django = require_pinned_django(requirements, python)
+        return {'state': 'current', 'file': os.path.basename(requirements), 'django': django}
     log('Installing the Python requirements of this release that the panel lacks: ' + ', '.join(missing))
     replaced = remove_duplicate_copies(requirements, python, log, run)
     pip(run, python, ['install', '--default-timeout=120', '--retries=3', '-r', requirements],
         'installing ' + ', '.join(missing))
-    require_pinned_django(requirements, python)
+    django = require_pinned_django(requirements, python)
     # pip is the authority on what it installed: a line this check still reads
     # as unmet after pip succeeded is reported, not made an upgrade failure.
     return {'state': 'installed', 'file': os.path.basename(requirements), 'installed': missing,
-            'replaced': replaced, 'unconfirmed': unmet_requirements(requirements, python)}
+            'replaced': replaced, 'django': django, 'unconfirmed': unmet_requirements(requirements, python)}
+
+
+def requirements_summary(result):
+    """The upgrade log line for what install_requirements returned."""
+    text = 'Python requirements of this release (%s): %s' % (result['file'], result['state'])
+    if result.get('replaced'):
+        text += '; one copy left of: ' + ', '.join(result['replaced'])
+    django = result.get('django') or {}
+    if django.get('loaded'):
+        text += "; the panel's Python loads Django " + django['loaded']
+        if django.get('pin') == django['loaded']:
+            text += ', the version this release pins'
+    return text
 
 
 def digest(path):

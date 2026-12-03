@@ -130,6 +130,16 @@ class InstallRequirementsTests(Fixture):
                          from_download[4:7])
         self.assertEqual(['-r', str(self.base / 'requirments.txt')], everything[-2:])
 
+    def test_the_log_line_names_the_replaced_copies_and_the_loaded_django(self):
+        found = [{'line': 'Django==4.2.14', 'name': 'django', 'copies': 2}]
+        result = self.install([['Django==4.2.14'], []], duplicates=(found, []))
+        self.assertEqual("Python requirements of this release (requirments.txt): installed; one copy left of: "
+                         "django; the panel's Python loads Django 4.2.14, the version this release pins",
+                         panelRuntime.requirements_summary(result))
+        self.assertEqual('Python requirements of this release (requirments.txt): current',
+                         panelRuntime.requirements_summary({'state': 'current', 'file': 'requirments.txt',
+                                                            'django': {'pin': None, 'loaded': None}}))
+
     def test_a_failed_download_or_build_removes_nothing(self):
         found = [{'line': 'Django==4.2.14', 'name': 'django', 'copies': 2}]
         with self.assertRaisesRegex(RuntimeError, 'while preparing wheels of Django==4.2.14'):
@@ -142,7 +152,8 @@ class InstallRequirementsTests(Fixture):
             self.install([['Django==4.2.14']], duplicates=(found, found))
 
     def test_nothing_is_installed_when_the_panel_already_has_everything(self):
-        self.assertEqual({'state': 'current', 'file': 'requirments.txt'}, self.install([[]]))
+        self.assertEqual({'state': 'current', 'file': 'requirments.txt',
+                          'django': {'pin': '4.2.14', 'loaded': '4.2.14'}}, self.install([[]]))
         self.assertEqual([], self.calls)
 
     def test_what_is_missing_is_installed_with_pip(self):
