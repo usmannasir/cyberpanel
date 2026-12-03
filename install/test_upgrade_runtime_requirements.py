@@ -212,8 +212,10 @@ exit 0
     def install_panel_with_helper(self, helper=True, **environment):
         # The duplicate-copy helper of the release that was just put in place.
         path = self.root / 'CyberCP/plogical/panelRuntime.py'
-        if helper:
-            self.write(path, '# helper')
+        if helper == 'old':
+            self.write(path, '# a release without the duplicate-copy command\n')
+        elif helper:
+            self.write(path, "if sys.argv[1] != 'remove-duplicates':\n")
         definitions = self.function('Install_Panel_Runtime_Requirements').replace(
             '/usr/local/CyberCP/plogical/panelRuntime.py', str(path))
         others = '\n'.join(self.function(name) for name in (
@@ -256,6 +258,15 @@ exit 0
         result = self.install_panel_with_helper(helper=False)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertNotIn('remove-duplicates', self.trace.read_text())
+        self.assertIn('cannot reduce packages installed more than once', self.log.read_text())
+
+    def test_panel_older_helper_without_the_command_is_not_called(self):
+        # 3.0.21's panelRuntime.py has no command line: it would exit 0 doing nothing.
+        result = self.install_panel_with_helper(helper='old')
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertNotIn('remove-duplicates', self.trace.read_text())
+        self.assertIn('cannot reduce packages installed more than once', self.log.read_text())
+        self.assertIn('--force-reinstall -r', self.trace.read_text())
 
     def test_existing_python3_runtime_is_not_removed_or_recreated(self):
         main = self.function('Main_Upgrade')

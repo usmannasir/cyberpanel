@@ -1175,9 +1175,13 @@ Install_Panel_Runtime_Requirements() {
   fi
   # Earlier upgrades installed with --ignore-installed, which leaves the old copy
   # of a package (its metadata and files) beside the new one; pip and the panel's
-  # requirements check may then read the old copy. Leave one copy of each.
-  if [[ -f /usr/local/CyberCP/plogical/panelRuntime.py ]] \
-      && ! Run_Upgrade_Command env -u PYTHONHOME -u PYTHONPATH "$runtime_python" -I /usr/local/CyberCP/plogical/panelRuntime.py remove-duplicates "$requirements_file"; then
+  # requirements check may then read the old copy. Leave one copy of each. The
+  # module is the release's that upgrade.py just put in place; an older tree's
+  # copy has no such command and would exit 0 without doing anything.
+  local runtime_module=/usr/local/CyberCP/plogical/panelRuntime.py
+  if ! grep -q "'remove-duplicates'" "$runtime_module" 2>/dev/null; then
+    echo "WARNING: $runtime_module cannot reduce packages installed more than once to one copy; the requirements are installed over them." | tee -a /var/log/cyberpanel_upgrade_debug.log
+  elif ! Run_Upgrade_Command env -u PYTHONHOME -u PYTHONPATH "$runtime_python" -I "$runtime_module" remove-duplicates "$requirements_file"; then
     echo 'WARNING: Packages installed more than once could not be reduced to one copy; the requirements are installed over them.' | tee -a /var/log/cyberpanel_upgrade_debug.log
   fi
   for attempt in 1 2; do
