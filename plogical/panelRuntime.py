@@ -33,19 +33,33 @@ def key(name):
 
 def copies():
     # Every installed copy of every project, in the order an import finds them:
-    # {key: [(version, site directory)]}.
-    found = {}
+    # {key: [(version, site directory)]}. A metadata directory reached through two
+    # sys.path entries is one copy: RHEL-family virtualenvs link lib64 to lib and
+    # put both on sys.path (AlmaLinux 9, 3 Dec 2026).
+    found, seen = {}, set()
+
+    def once(metadata):
+        if metadata is None:
+            return True
+        metadata = os.path.realpath(str(metadata))
+        if metadata in seen:
+            return False
+        seen.add(metadata)
+        return True
+
     try:
         from importlib.metadata import distributions
         for item in distributions():
-            found.setdefault(key(item.metadata['Name']), []).append(
-                (item.version, os.path.realpath(str(item.locate_file('')))))
+            if once(getattr(item, '_path', None)):
+                found.setdefault(key(item.metadata['Name']), []).append(
+                    (item.version, os.path.realpath(str(item.locate_file('')))))
     except ImportError:
         import pkg_resources
         for entry in sys.path:
             for item in pkg_resources.find_distributions(entry):
-                found.setdefault(key(item.project_name), []).append(
-                    (item.version, os.path.realpath(item.location)))
+                if once(getattr(getattr(item, '_provider', None), 'egg_info', None)):
+                    found.setdefault(key(item.project_name), []).append(
+                        (item.version, os.path.realpath(item.location)))
     return found
 
 def several(entries):
