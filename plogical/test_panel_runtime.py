@@ -97,10 +97,16 @@ class InstallRequirementsTests(Fixture):
         self.write('requirments.txt', 'Django==4.2.14\n')
         self.calls = []
 
-    def install(self, answers, returncode=0, duplicates=([],), loaded='4.2.14', failing=None):
+    def install(self, answers, returncode=0, duplicates=([],), loaded='4.2.14', failing=None, wheels=True):
         def run(command, **options):
             self.calls.append(command)
             failed = failing is not None and failing in command
+            if command[3] == 'wheel' and wheels and not failed:
+                # What pip wheel leaves in the directory: one wheel per requirement line.
+                for line in command[command.index('--wheel-dir') + 2:]:
+                    name, version = line.split(';')[0].split('==')
+                    Path(command[command.index('--wheel-dir') + 1],
+                         '%s-%s-py3-none-any.whl' % (name.strip(), version.strip())).write_text('wheel')
             return subprocess.CompletedProcess(command, 1 if failed else returncode)
         with mock.patch.object(panelRuntime, 'unmet_requirements', side_effect=answers), \
                 mock.patch.object(panelRuntime, 'duplicate_copies', side_effect=list(duplicates)), \
@@ -139,6 +145,22 @@ class InstallRequirementsTests(Fixture):
         self.assertEqual('Python requirements of this release (requirments.txt): current',
                          panelRuntime.requirements_summary({'state': 'current', 'file': 'requirments.txt',
                                                             'django': {'pin': None, 'loaded': None}}))
+
+    def test_a_missing_wheel_removes_nothing(self):
+        # pip wheel reported success but left no wheel: nothing may be uninstalled.
+        found = [{'line': 'Django==4.2.14', 'name': 'django', 'copies': 2}]
+        with self.assertRaisesRegex(RuntimeError, 'no wheel was prepared for: Django==4.2.14'):
+            self.install([['Django==4.2.14']], duplicates=(found,), wheels=False)
+        self.assertEqual(['wheel'], [command[3] for command in self.calls])
+
+    def test_wheels_are_matched_by_project_and_version(self):
+        (self.base / 'wheels').mkdir()
+        for name in ('Django-5.2.20-py3-none-any.whl', 'cloudflare-2.20.0-py2.py3-none-any.whl',
+                     'typing_extensions-4.12.2-py3-none-any.whl', 'Django-5.2.20.tar.gz'):
+            self.write('wheels/' + name, 'x')
+        self.assertEqual(['Django==4.2.14', 'docker==7.1.0'], panelRuntime.missing_wheels(
+            str(self.base / 'wheels'), ['Django==5.2.20; python_version >= "3.10"', 'cloudflare==2.20.0',
+                                        'typing-extensions==4.12.2', 'Django==4.2.14', 'docker==7.1.0']))
 
     def test_a_failed_download_or_build_removes_nothing(self):
         found = [{'line': 'Django==4.2.14', 'name': 'django', 'copies': 2}]
