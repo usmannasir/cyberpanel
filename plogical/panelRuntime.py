@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import subprocess
+import tempfile
 import time
 
 ROOT = '/usr/local/CyberCP'
@@ -21,24 +22,37 @@ PYTHON = ROOT + '/bin/python'
 SERVER = '/usr/local/lscp/bin/lscpd'
 SYSTEMCTL = '/usr/bin/systemctl'
 
-# Run by the panel's own interpreter: prints the lines of a requirements file
-# it does not satisfy. Python 3.6 (AlmaLinux 8) has no importlib.metadata.
-CHECK = r'''
-import json, re, sys
+# Shared by the scripts below, which the panel's own interpreter runs on a
+# requirements file. Python 3.6 (AlmaLinux 8) has no importlib.metadata.
+COMMON = r'''
+import json, os, re, sys
 
 def key(name):
     return re.sub(r'[-_.]+', '-', name or '').lower()
 
-installed = {}
-try:
-    from importlib.metadata import distributions
-    found = [(item.metadata['Name'], item.version) for item in distributions()]
-except ImportError:
-    import pkg_resources
-    found = [(item.project_name, item.version) for item in pkg_resources.working_set]
-for name, version in found:
-    # The first one on the path is the one an import loads.
-    installed.setdefault(key(name), version)
+def copies():
+    # Every installed copy of every project, in the order an import finds them:
+    # {key: [(version, site directory)]}.
+    found = {}
+    try:
+        from importlib.metadata import distributions
+        for item in distributions():
+            found.setdefault(key(item.metadata['Name']), []).append(
+                (item.version, os.path.realpath(str(item.locate_file('')))))
+    except ImportError:
+        import pkg_resources
+        for entry in sys.path:
+            for item in pkg_resources.find_distributions(entry):
+                found.setdefault(key(item.project_name), []).append(
+                    (item.version, os.path.realpath(item.location)))
+    return found
+
+def several(entries):
+    # More than one copy where the first one is: pip install --ignore-installed
+    # leaves the old copy's metadata beside the new, and which one pip and this
+    # check read first need not be the one whose files are there.
+    return sum(1 for entry in entries if entry[1] == entries[0][1])
+
 try:
     from packaging.markers import Marker
     from packaging.specifiers import SpecifierSet
@@ -59,32 +73,67 @@ def applies(marker):
     return {'<': have < limit, '<=': have <= limit, '>': have > limit,
             '>=': have >= limit, '==': have == limit, '!=': have != limit}[match.group(1)]
 
-unmet = []
-with open(sys.argv[1], encoding='utf-8') as source:
-    for raw in source:
-        line = raw.split('#', 1)[0].strip()
-        if not line or line.startswith('-'):
-            continue
-        requirement, _, marker = line.partition(';')
-        match = re.match(r'([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*(.*)$', requirement.strip())
-        try:
-            if marker.strip() and not applies(marker.strip()):
+def requirements(path):
+    # (line, project key, version specifier) for every line that applies to this
+    # Python; a line that cannot be read comes with no key.
+    with open(path, encoding='utf-8') as source:
+        for raw in source:
+            line = raw.split('#', 1)[0].strip()
+            if not line or line.startswith('-'):
                 continue
-            have = installed.get(key(match.group(1))) if match else None
-            wanted = match.group(3).strip() if match else ''
-            if have is None:
-                met = False
-            elif not wanted:
-                met = True
-            elif SpecifierSet is not None:
-                met = SpecifierSet(wanted).contains(have, prereleases=True)
+            requirement, _, marker = line.partition(';')
+            match = re.match(r'([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*(.*)$', requirement.strip())
+            try:
+                if marker.strip() and not applies(marker.strip()):
+                    continue
+            except Exception:
+                match = None
+            if match:
+                yield line, key(match.group(1)), match.group(3).strip()
             else:
-                met = not wanted.startswith('==') or wanted[2:].strip() == have
-        except Exception:
+                yield line, None, ''
+'''
+
+# Prints the lines of a requirements file the interpreter does not satisfy.
+CHECK = COMMON + r'''
+installed = copies()
+unmet = []
+for line, name, wanted in requirements(sys.argv[1]):
+    entries = installed.get(name) if name else None
+    try:
+        if not entries or several(entries) > 1:
             met = False
-        if not met:
-            unmet.append(line)
+        elif not wanted:
+            met = True
+        elif SpecifierSet is not None:
+            met = SpecifierSet(wanted).contains(entries[0][0], prereleases=True)
+        else:
+            met = not wanted.startswith('==') or wanted[2:].strip() == entries[0][0]
+    except Exception:
+        met = False
+    if not met:
+        unmet.append(line)
 print(json.dumps(unmet))
+'''
+
+# Prints the required projects that have more than one installed copy.
+DUPLICATES = COMMON + r'''
+installed = copies()
+print(json.dumps([{'line': line, 'name': name, 'copies': several(installed[name])}
+                  for line, name, wanted in requirements(sys.argv[1])
+                  if name and installed.get(name) and several(installed[name]) > 1]))
+'''
+
+# Prints the Django the file pins for this interpreter and the one it imports.
+DJANGO = COMMON + r'''
+pin = next((wanted[2:].strip() for line, name, wanted in requirements(sys.argv[1])
+            if name == 'django' and wanted.startswith('==')), None)
+try:
+    import django
+    loaded = django.get_version()
+except Exception as error:
+    loaded = 'none (%s)' % error
+print(json.dumps({'pin': pin, 'loaded': loaded}))
 '''
 
 
@@ -109,42 +158,120 @@ def clean_environment():
     return environment
 
 
-def unmet_requirements(requirements, python=PYTHON, timeout=180):
-    result = subprocess.run([python, '-I', '-c', CHECK, requirements], env=clean_environment(),
+def ask(script, requirements, python=PYTHON, timeout=180):
+    result = subprocess.run([python, '-I', '-c', script, requirements], env=clean_environment(),
                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             universal_newlines=True, timeout=timeout)
     if result.returncode:
         raise RuntimeError('the Python requirements of the release could not be checked: '
                            + result.stderr.strip()[-300:])
-    unmet = json.loads(result.stdout)
+    try:
+        return json.loads(result.stdout)
+    except ValueError:
+        raise RuntimeError('the Python requirements check gave an unexpected answer')
+
+
+def unmet_requirements(requirements, python=PYTHON, timeout=180):
+    unmet = ask(CHECK, requirements, python, timeout)
     if not isinstance(unmet, list) or not all(isinstance(line, str) for line in unmet):
         raise RuntimeError('the Python requirements check gave an unexpected answer')
     return unmet
+
+
+def duplicate_copies(requirements, python=PYTHON):
+    """Required projects with more than one installed copy: [{'line', 'name', 'copies'}]."""
+    found = ask(DUPLICATES, requirements, python)
+    if not isinstance(found, list) or not all(
+            isinstance(entry, dict) and isinstance(entry.get('line'), str) and isinstance(entry.get('name'), str)
+            and isinstance(entry.get('copies'), int) for entry in found):
+        raise RuntimeError('the Python requirements check gave an unexpected answer')
+    return found
+
+
+def loaded_django(requirements, python=PYTHON):
+    """{'pin': the Django the file pins for that interpreter, 'loaded': the one it imports}."""
+    answer = ask(DJANGO, requirements, python)
+    if not isinstance(answer, dict):
+        raise RuntimeError('the Python requirements check gave an unexpected answer')
+    return answer
+
+
+def pip(run, python, arguments, purpose, timeout=3600):
+    # pip's own output goes to the upgrade output, so the launcher sees it working.
+    result = run([python, '-m', 'pip'] + arguments, env=clean_environment(),
+                 stdin=subprocess.DEVNULL, timeout=timeout)
+    if result.returncode:
+        raise RuntimeError('pip ended with status %d while %s' % (result.returncode, purpose))
+
+
+def remove_duplicate_copies(requirements, python=PYTHON, log=print, run=subprocess.run):
+    """Leave exactly one copy of each required project that has several.
+
+    An upgrade that ran pip install --ignore-installed (cyberpanel_upgrade.sh
+    did until this release) leaves the old copy's metadata and files beside
+    the new. pip and the requirements check read whichever metadata comes
+    first, which can name the pinned version while the files are another one.
+    The pinned distributions are downloaded first, so a failed download changes
+    nothing; then every copy is removed and the download is installed.
+    """
+    found = duplicate_copies(requirements, python)
+    if not found:
+        return []
+    names = [entry['name'] for entry in found]
+    log('More than one copy is installed of: %s. Replacing them with the versions of this release.'
+        % ', '.join(names))
+    lines = [entry['line'] for entry in found]
+    with tempfile.TemporaryDirectory(prefix='cyberpanel-requirements-') as downloads:
+        pip(run, python, ['download', '--default-timeout=120', '--retries=3', '--no-deps',
+                          '--dest', downloads] + lines, 'downloading ' + ', '.join(lines))
+        for entry in found:
+            for _ in range(entry['copies']):
+                pip(run, python, ['uninstall', '--yes', entry['name']], 'removing ' + entry['name'])
+        pip(run, python, ['install', '--no-index', '--find-links', downloads, '--no-deps',
+                          '--force-reinstall'] + lines, 'installing ' + ', '.join(lines))
+    left = duplicate_copies(requirements, python)
+    if left:
+        raise RuntimeError('more than one copy is still installed of: '
+                           + ', '.join(entry['name'] for entry in left))
+    return names
+
+
+def require_pinned_django(requirements, python=PYTHON):
+    """The panel's interpreter must import the Django the release pins for it.
+
+    The same assertion as Validate_Python_Requirements in cyberpanel_upgrade.sh:
+    an upgrade does not report success while the panel runs another Django.
+    """
+    answer = loaded_django(requirements, python)
+    if answer.get('pin') and answer.get('loaded') != answer['pin']:
+        raise RuntimeError("the panel's Python loads Django %s; this release requires Django %s"
+                           % (answer.get('loaded'), answer['pin']))
+    return answer
 
 
 def install_requirements(root=ROOT, python=PYTHON, name=None, log=print, run=subprocess.run):
     """Install what the release requires and the panel's interpreter lacks; raise when pip fails.
 
     pip runs only when something is missing or at another version, so an
-    upgrade whose requirements did not change does not depend on PyPI.
+    upgrade whose requirements did not change does not depend on PyPI. Either
+    way the panel's interpreter must import the pinned Django at the end.
     """
     requirements = os.path.join(root, name or requirements_name())
     if not os.path.isfile(requirements):
         raise RuntimeError('the release has no %s' % os.path.basename(requirements))
     missing = unmet_requirements(requirements, python)
     if not missing:
+        require_pinned_django(requirements, python)
         return {'state': 'current', 'file': os.path.basename(requirements)}
     log('Installing the Python requirements of this release that the panel lacks: ' + ', '.join(missing))
-    # pip's own output goes to the upgrade output, so the launcher sees it working.
-    result = run([python, '-m', 'pip', 'install', '--default-timeout=120', '--retries=3',
-                  '-r', requirements], env=clean_environment(), stdin=subprocess.DEVNULL, timeout=3600)
-    if result.returncode:
-        raise RuntimeError('pip ended with status %d while installing %s'
-                           % (result.returncode, ', '.join(missing)))
+    replaced = remove_duplicate_copies(requirements, python, log, run)
+    pip(run, python, ['install', '--default-timeout=120', '--retries=3', '-r', requirements],
+        'installing ' + ', '.join(missing))
+    require_pinned_django(requirements, python)
     # pip is the authority on what it installed: a line this check still reads
     # as unmet after pip succeeded is reported, not made an upgrade failure.
     return {'state': 'installed', 'file': os.path.basename(requirements), 'installed': missing,
-            'unconfirmed': unmet_requirements(requirements, python)}
+            'replaced': replaced, 'unconfirmed': unmet_requirements(requirements, python)}
 
 
 def digest(path):
@@ -213,3 +340,11 @@ def install_panel_server(selection, install, root=ROOT, server=SERVER,
         if previous is not None and os.path.exists(previous):
             os.unlink(previous)
     return {'state': 'replaced', 'binary': selection, 'sha256': wanted}
+
+
+if __name__ == '__main__':
+    # cyberpanel_upgrade.sh: python -I plogical/panelRuntime.py remove-duplicates REQUIREMENTS
+    import sys
+    if len(sys.argv) != 3 or sys.argv[1] != 'remove-duplicates':
+        sys.exit('usage: panelRuntime.py remove-duplicates REQUIREMENTS')
+    remove_duplicate_copies(sys.argv[2], python=sys.executable)
