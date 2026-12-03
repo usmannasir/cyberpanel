@@ -38,12 +38,13 @@ printf '%s|%s|%s|%s\n' "$0" "$command_args" "${PYTHONHOME-unset}" "${PYTHONPATH-
 case "$*" in
   *'sys.version_info[0] != 3'*) exit "${FAKE_INTERPRETER_EXIT:-0}" ;;
   *'sys.version_info[0] * 1000'*) printf '%s\n' "${FAKE_PYTHON_VERSION:-3012}"; exit "${FAKE_PYTHON_VERSION_EXIT:-0}" ;;
+  *'panelRuntime.py remove-duplicates'*) exit "${FAKE_DEDUPE_EXIT:-0}" ;;
   '-m pip --version') exit "${FAKE_PIP_MISSING:-0}" ;;
   '-m ensurepip --upgrade') exit "${FAKE_ENSUREPIP_EXIT:-0}" ;;
   *'--no-deps filelock<4'*) exit "${FAKE_FILELOCK_INSTALL_EXIT:-0}" ;;
   *'distribution("filelock")'*) exit "${FAKE_FILELOCK_REPAIR:-1}" ;;
   *'install --upgrade'*) exit "${FAKE_BOOTSTRAP_EXIT:-0}" ;;
-  *'--ignore-installed'*)
+  *'--ignore-installed'*|*'--force-reinstall'*)
     count=0
     if [ -f "$AUDIT_COUNT" ]; then read count < "$AUDIT_COUNT"; fi
     count=$((count + 1)); printf '%s\n' "$count" > "$AUDIT_COUNT"
@@ -205,8 +206,56 @@ exit 0
         trace = self.trace.read_text().splitlines()
         bootstrap = next(i for i, line in enumerate(trace)
                          if 'install --upgrade pip setuptools wheel packaging' in line)
-        requirements = next(i for i, line in enumerate(trace) if '--ignore-installed -r' in line)
+        requirements = next(i for i, line in enumerate(trace) if '--force-reinstall -r' in line)
         self.assertLess(bootstrap, requirements)
+
+    def install_panel_with_helper(self, helper=True, **environment):
+        # The duplicate-copy helper of the release that was just put in place.
+        path = self.root / 'CyberCP/plogical/panelRuntime.py'
+        if helper:
+            self.write(path, '# helper')
+        definitions = self.function('Install_Panel_Runtime_Requirements').replace(
+            '/usr/local/CyberCP/plogical/panelRuntime.py', str(path))
+        others = '\n'.join(self.function(name) for name in (
+            'Run_Upgrade_Command', 'Required_Django_Version', 'Validate_Python_Requirements'))
+        env = dict(self.environment)
+        env.update({key: str(value) for key, value in environment.items()})
+        return subprocess.run(['/bin/bash', '-c', others + '\n' + definitions + '\nInstall_Panel_Runtime_Requirements %s %s'
+                               % (shlex.quote(str(self.runtime)), shlex.quote(str(self.requirements)))],
+                              env=env, text=True, capture_output=True, timeout=15)
+
+    @staticmethod
+    def write(path, text):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def test_panel_venv_gets_one_copy_of_each_package(self):
+        result = self.install_panel_with_helper()
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        trace = self.trace.read_text().splitlines()
+        steps = [next(i for i, line in enumerate(trace) if text in line) for text in (
+            'install --upgrade pip setuptools wheel packaging', 'panelRuntime.py remove-duplicates',
+            'install --default-timeout=3600 --force-reinstall -r')]
+        self.assertEqual(sorted(steps), steps)
+        self.assertNotIn('--ignore-installed', self.trace.read_text())
+
+    def test_panel_second_attempt_installs_the_old_way(self):
+        result = self.install_panel_with_helper(FAKE_FAIL_FIRST_INSTALL=1)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        installs = [line for line in self.trace.read_text().splitlines() if ' -r ' in line]
+        self.assertIn('--force-reinstall', installs[0])
+        self.assertIn('--ignore-installed', installs[1])
+
+    def test_panel_duplicate_removal_failure_is_a_warning(self):
+        result = self.install_panel_with_helper(FAKE_DEDUPE_EXIT=3)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn('could not be reduced to one copy', self.log.read_text())
+        self.assertIn('--force-reinstall -r', self.trace.read_text())
+
+    def test_panel_release_without_the_helper_installs_directly(self):
+        result = self.install_panel_with_helper(helper=False)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertNotIn('remove-duplicates', self.trace.read_text())
 
     def test_existing_python3_runtime_is_not_removed_or_recreated(self):
         main = self.function('Main_Upgrade')

@@ -97,13 +97,49 @@ class InstallRequirementsTests(Fixture):
         self.write('requirments.txt', 'Django==4.2.14\n')
         self.calls = []
 
-    def install(self, answers, returncode=0):
+    def install(self, answers, returncode=0, duplicates=([],), loaded='4.2.14', failing=None):
         def run(command, **options):
             self.calls.append(command)
-            return subprocess.CompletedProcess(command, returncode)
-        with mock.patch.object(panelRuntime, 'unmet_requirements', side_effect=answers):
+            failed = failing is not None and failing in command
+            return subprocess.CompletedProcess(command, 1 if failed else returncode)
+        with mock.patch.object(panelRuntime, 'unmet_requirements', side_effect=answers), \
+                mock.patch.object(panelRuntime, 'duplicate_copies', side_effect=list(duplicates)), \
+                mock.patch.object(panelRuntime, 'loaded_django', return_value={'pin': '4.2.14', 'loaded': loaded}):
             return panelRuntime.install_requirements(root=str(self.base), python='/py', name='requirments.txt',
                                                      log=lambda text: None, run=run)
+
+    def test_the_panel_must_import_the_pinned_django_even_when_nothing_is_missing(self):
+        # The page upgrade on 2 Dec 2026: the metadata said current, the files were another Django.
+        with self.assertRaisesRegex(RuntimeError, "loads Django 4.2.14; this release requires Django 4.2.99"):
+            with mock.patch.object(panelRuntime, 'unmet_requirements', return_value=[]), \
+                    mock.patch.object(panelRuntime, 'loaded_django', return_value={'pin': '4.2.99', 'loaded': '4.2.14'}):
+                panelRuntime.install_requirements(root=str(self.base), python='/py', name='requirments.txt',
+                                                  log=lambda text: None, run=lambda *a, **k: self.fail('pip ran'))
+        with self.assertRaisesRegex(RuntimeError, 'loads Django 4.2.13'):
+            self.install([['Django==4.2.14'], []], loaded='4.2.13')
+
+    def test_several_copies_are_replaced_before_pip_installs_the_rest(self):
+        found = [{'line': 'Django==4.2.14', 'name': 'django', 'copies': 2}]
+        result = self.install([['Django==4.2.14'], []], duplicates=([], found, [])[1:])
+        self.assertEqual(['django'], result['replaced'])
+        verbs = [command[3] for command in self.calls]
+        self.assertEqual(['download', 'uninstall', 'uninstall', 'install', 'install'], verbs)
+        download, _, _, from_download, everything = self.calls
+        self.assertIn('--no-deps', download)
+        self.assertEqual(['--no-index', '--find-links', download[download.index('--dest') + 1]],
+                         from_download[4:7])
+        self.assertEqual(['-r', str(self.base / 'requirments.txt')], everything[-2:])
+
+    def test_a_failed_download_removes_nothing(self):
+        found = [{'line': 'Django==4.2.14', 'name': 'django', 'copies': 2}]
+        with self.assertRaisesRegex(RuntimeError, 'while downloading Django==4.2.14'):
+            self.install([['Django==4.2.14']], duplicates=(found,), failing='download')
+        self.assertEqual(['download'], [command[3] for command in self.calls])
+
+    def test_copies_left_after_the_replacement_end_the_upgrade(self):
+        found = [{'line': 'Django==4.2.14', 'name': 'django', 'copies': 2}]
+        with self.assertRaisesRegex(RuntimeError, 'more than one copy is still installed of: django'):
+            self.install([['Django==4.2.14']], duplicates=(found, found))
 
     def test_nothing_is_installed_when_the_panel_already_has_everything(self):
         self.assertEqual({'state': 'current', 'file': 'requirments.txt'}, self.install([[]]))
@@ -204,3 +240,108 @@ class WaitTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class StaleCopiesTests(Fixture):
+    """Real interpreter, fake Django distributions: the metadata pip leaves with --ignore-installed."""
+
+    def setUp(self):
+        super().setUp()
+        venv = self.base / 'venv'
+        subprocess.run([sys.executable, '-m', 'venv', '--without-pip', '--system-site-packages', str(venv)],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.python = str(venv / 'bin' / 'python')
+        self.site = Path(subprocess.run([self.python, '-I', '-c', 'import site; print(site.getsitepackages()[0])'],
+                                        stdout=subprocess.PIPE, universal_newlines=True, check=True).stdout.strip())
+        if sys.version_info < (3, 8):
+            # Python 3.6 reads metadata through pkg_resources from the system's setuptools.
+            try:
+                import pkg_resources  # noqa: F401
+            except ImportError:
+                self.skipTest('neither importlib.metadata nor pkg_resources')
+        self.requirements = str(self.write('requirments.txt', 'Django==5.2.20\n'))
+
+    def files(self, version, extra=()):
+        parts = version.split('.')
+        package = self.site / 'django'
+        package.mkdir(exist_ok=True)
+        (package / '__init__.py').write_text(
+            'VERSION = (%s, %s, %s, "final", 0)\n'
+            'def get_version():\n    return ".".join(str(part) for part in VERSION[:3])\n' % tuple(parts))
+        for name in extra:
+            (package / name).write_text('# only in Django %s\n' % version)
+        return ['django/__init__.py'] + ['django/' + name for name in extra]
+
+    def copy(self, version, files):
+        info = self.site / ('%s-%s.dist-info' % ('Django' if version.startswith('4') else 'django', version))
+        info.mkdir()
+        (info / 'METADATA').write_text('Metadata-Version: 2.1\nName: Django\nVersion: %s\n' % version)
+        (info / 'INSTALLER').write_text('pip\n')
+        (info / 'RECORD').write_text(''.join('%s,,\n' % path for path in
+                                             files + [info.name + '/METADATA', info.name + '/RECORD']))
+        return info
+
+    def test_the_count_ignores_order_and_other_directories(self):
+        namespace = {}
+        exec(compile(panelRuntime.COMMON, 'COMMON', 'exec'), namespace)
+        several = namespace['several']
+        self.assertEqual(2, several([('4.2.14', '/a'), ('5.2.20', '/a')]))
+        self.assertEqual(2, several([('5.2.20', '/a'), ('4.2.14', '/a')]))
+        self.assertEqual(1, several([('5.2.20', '/a'), ('4.2.14', '/b')]))
+
+    def test_two_copies_count_as_unmet_whichever_holds_the_files(self):
+        for holder, stale in (('4.2.14', '5.2.20'), ('5.2.20', '4.2.14')):
+            with self.subTest(files=holder, stale_metadata=stale):
+                for leftover in list(self.site.glob('*jango*')):
+                    shutil.rmtree(str(leftover))
+                files = self.files(holder, extra=('baseconv.py',) if holder.startswith('4') else ())
+                self.copy(holder, files)
+                self.copy(stale, ['django/__init__.py'])
+                self.assertEqual(['Django==5.2.20'], panelRuntime.unmet_requirements(self.requirements, self.python))
+                self.assertEqual([{'line': 'Django==5.2.20', 'name': 'django', 'copies': 2}],
+                                 panelRuntime.duplicate_copies(self.requirements, self.python))
+                self.assertEqual({'pin': '5.2.20', 'loaded': holder},
+                                 panelRuntime.loaded_django(self.requirements, self.python))
+                if holder == '5.2.20':
+                    panelRuntime.require_pinned_django(self.requirements, self.python)
+                else:
+                    with self.assertRaisesRegex(RuntimeError, 'loads Django 4.2.14'):
+                        panelRuntime.require_pinned_django(self.requirements, self.python)
+
+    def test_one_copy_is_judged_by_its_version(self):
+        self.copy('5.2.20', self.files('5.2.20'))
+        self.assertEqual([], panelRuntime.unmet_requirements(self.requirements, self.python))
+        self.assertEqual([], panelRuntime.duplicate_copies(self.requirements, self.python))
+
+    def test_the_replacement_leaves_one_copy_and_none_of_the_old_modules(self):
+        # The state left on a QA server by a command-line upgrade and rollback.
+        self.copy('4.2.14', self.files('4.2.14', extra=('baseconv.py', 'datetime_safe.py')))
+        self.copy('5.2.20', ['django/__init__.py'])
+        calls = []
+
+        def pip(command, **options):
+            # What pip does with these arguments, on the fake distributions.
+            calls.append(command[3])
+            if command[3] == 'download':
+                Path(command[command.index('--dest') + 1], 'Django-5.2.20-py3-none-any.whl').write_text('wheel')
+            elif command[3] == 'uninstall':
+                info = sorted(self.site.glob('*jango-*.dist-info'))[0]
+                for line in (info / 'RECORD').read_text().splitlines():
+                    path = self.site / line.split(',')[0]
+                    if path.exists():
+                        path.unlink()
+                shutil.rmtree(str(info), ignore_errors=True)
+            elif command[3] == 'install':
+                self.assertIn('--no-index', command)
+                self.copy('5.2.20', self.files('5.2.20'))
+            return subprocess.CompletedProcess(command, 0)
+
+        self.assertEqual(['django'], panelRuntime.remove_duplicate_copies(
+            self.requirements, self.python, log=lambda text: None, run=pip))
+        self.assertEqual(['download', 'uninstall', 'uninstall', 'install'], calls)
+        self.assertEqual(['django-5.2.20.dist-info'], [path.name for path in self.site.glob('*jango-*.dist-info')])
+        self.assertFalse((self.site / 'django' / 'baseconv.py').exists())
+        self.assertFalse((self.site / 'django' / 'datetime_safe.py').exists())
+        self.assertEqual({'pin': '5.2.20', 'loaded': '5.2.20'},
+                         panelRuntime.loaded_django(self.requirements, self.python))
+        self.assertEqual([], panelRuntime.unmet_requirements(self.requirements, self.python))

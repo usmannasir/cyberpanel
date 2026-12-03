@@ -1163,7 +1163,7 @@ Run_Upgrade_Command() {
 Install_Panel_Runtime_Requirements() {
   local runtime_python="$1"
   local requirements_file="$2"
-  local attempt
+  local attempt install_option
 
   if [[ ! -x "$runtime_python" || ! -s "$requirements_file" ]] \
       || ! grep -q '^Django==' "$requirements_file"; then
@@ -1173,8 +1173,19 @@ Install_Panel_Runtime_Requirements() {
   if ! Run_Upgrade_Command env -u PYTHONHOME -u PYTHONPATH "$runtime_python" -m pip install --upgrade pip setuptools wheel packaging; then
     return 1
   fi
+  # Earlier upgrades installed with --ignore-installed, which leaves the old copy
+  # of a package (its metadata and files) beside the new one; pip and the panel's
+  # requirements check may then read the old copy. Leave one copy of each.
+  if [[ -f /usr/local/CyberCP/plogical/panelRuntime.py ]] \
+      && ! Run_Upgrade_Command env -u PYTHONHOME -u PYTHONPATH "$runtime_python" -I /usr/local/CyberCP/plogical/panelRuntime.py remove-duplicates "$requirements_file"; then
+    echo 'WARNING: Packages installed more than once could not be reduced to one copy; the requirements are installed over them.' | tee -a /var/log/cyberpanel_upgrade_debug.log
+  fi
   for attempt in 1 2; do
-    if Run_Upgrade_Command env -u PYTHONHOME -u PYTHONPATH "$runtime_python" -m pip install --default-timeout=3600 --ignore-installed -r "$requirements_file" \
+    # --force-reinstall repairs damaged files as --ignore-installed did, but
+    # removes the installed copy first; the second attempt keeps the old way.
+    install_option=--force-reinstall
+    [[ "$attempt" -eq 2 ]] && install_option=--ignore-installed
+    if Run_Upgrade_Command env -u PYTHONHOME -u PYTHONPATH "$runtime_python" -m pip install --default-timeout=3600 "$install_option" -r "$requirements_file" \
         && Validate_Python_Requirements "$runtime_python" "$requirements_file" \
         && Run_Upgrade_Command env -u PYTHONHOME -u PYTHONPATH "$runtime_python" -c 'import django, docker, CloudFlare'; then
       return 0
