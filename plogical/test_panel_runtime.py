@@ -328,6 +328,27 @@ class StaleCopiesTests(Fixture):
         self.assertEqual([{'line': 'Django==5.2.20', 'name': 'django', 'copies': 2}],
                          panelRuntime.duplicate_copies(self.requirements, self.python))
 
+    def test_the_python_3_6_path_counts_the_same(self):
+        # Python 3.6 (AlmaLinux 8) has no importlib.metadata; copies() then reads
+        # pkg_resources once per sys.path entry. Here importlib.metadata is blocked.
+        link = self.base / 'site-link'
+        link.symlink_to(str(self.site), target_is_directory=True)
+        (self.site / 'zz-twice.pth').write_text(str(link) + '\n')
+        script = "import sys\nsys.modules['importlib.metadata'] = None\n" + panelRuntime.DUPLICATES
+
+        def duplicates():
+            result = subprocess.run([self.python, '-I', '-W', 'ignore', '-c', script, self.requirements],
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+            if "No module named 'pkg_resources'" in result.stderr:
+                self.skipTest('pkg_resources is not installed')
+            self.assertEqual(0, result.returncode, result.stderr)
+            return json.loads(result.stdout)
+
+        self.copy('5.2.20', self.files('5.2.20'))
+        self.assertEqual([], duplicates())
+        self.copy('4.2.14', ['django/__init__.py'])
+        self.assertEqual([{'line': 'Django==5.2.20', 'name': 'django', 'copies': 2}], duplicates())
+
     def test_the_count_ignores_order_and_other_directories(self):
         namespace = {}
         exec(compile(panelRuntime.COMMON, 'COMMON', 'exec'), namespace)
