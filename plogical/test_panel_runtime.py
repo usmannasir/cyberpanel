@@ -43,7 +43,10 @@ class RequirementsCheckTests(Fixture):
         return panelRuntime.unmet_requirements(str(self.write('requirements.txt', text)), sys.executable)
 
     def test_installed_versions_are_compared_with_the_release(self):
-        import pip
+        try:
+            import pip
+        except ImportError:
+            self.skipTest('pip is not installed for this interpreter')
         have = pip.__version__
         self.assertEqual([], self.unmet('# comment\n\npip==%s\nPIP>=1  # case and comment\n' % have))
         self.assertEqual(['pip==0.0.1'], self.unmet('pip==0.0.1\n'))
@@ -274,10 +277,6 @@ class WaitTests(unittest.TestCase):
             panelRuntime.wait_for_panel(down, 5, lambda: now[0], sleep)
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class StaleCopiesTests(Fixture):
     """Real interpreter, fake Django distributions: the metadata pip leaves with --ignore-installed."""
 
@@ -316,6 +315,18 @@ class StaleCopiesTests(Fixture):
         (info / 'RECORD').write_text(''.join('%s,,\n' % path for path in
                                              files + [info.name + '/METADATA', info.name + '/RECORD']))
         return info
+
+    def test_one_directory_reached_through_two_paths_is_one_copy(self):
+        # RHEL-family virtualenvs link lib64 to lib and put both on sys.path (AlmaLinux 9).
+        link = self.base / 'site-link'
+        link.symlink_to(str(self.site), target_is_directory=True)
+        (self.site / 'zz-twice.pth').write_text(str(link) + '\n')
+        self.copy('5.2.20', self.files('5.2.20'))
+        self.assertEqual([], panelRuntime.unmet_requirements(self.requirements, self.python))
+        self.assertEqual([], panelRuntime.duplicate_copies(self.requirements, self.python))
+        self.copy('4.2.14', ['django/__init__.py'])
+        self.assertEqual([{'line': 'Django==5.2.20', 'name': 'django', 'copies': 2}],
+                         panelRuntime.duplicate_copies(self.requirements, self.python))
 
     def test_the_count_ignores_order_and_other_directories(self):
         namespace = {}
@@ -381,3 +392,7 @@ class StaleCopiesTests(Fixture):
         self.assertEqual({'pin': '5.2.20', 'loaded': '5.2.20'},
                          panelRuntime.loaded_django(self.requirements, self.python))
         self.assertEqual([], panelRuntime.unmet_requirements(self.requirements, self.python))
+
+
+if __name__ == '__main__':
+    unittest.main()
