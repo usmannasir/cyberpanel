@@ -6359,10 +6359,9 @@ pm.max_spare_servers = 3
         # cannot run must not stay live: a failure ends the upgrade, and the
         # launcher puts the previous installation back.
         if Upgrade.SoftUpgrade:
-            from plogical.panelRuntime import install_requirements
+            from plogical.panelRuntime import install_requirements, requirements_summary
             requirements = install_requirements(log=Upgrade.stdOut)
-            Upgrade.stdOut('Python requirements of this release (%s): %s'
-                           % (requirements['file'], requirements['state']), 0)
+            Upgrade.stdOut(requirements_summary(requirements), 0)
             if requirements.get('unconfirmed'):
                 Upgrade.warn('pip reported success, but these Python requirements still look unmet: '
                              + ', '.join(requirements['unconfirmed']))
