@@ -13,6 +13,7 @@ nothing and need no network.
 import hashlib
 import json
 import os
+import re
 import subprocess
 import tempfile
 import time
@@ -204,6 +205,23 @@ def pip(run, python, arguments, purpose, timeout=3600):
         raise RuntimeError('pip ended with status %d while %s' % (result.returncode, purpose))
 
 
+def missing_wheels(directory, lines):
+    """The requirement lines (name==version) with no wheel of that name and version in directory."""
+    def normal(text):
+        return re.sub(r'[-_.]+', '-', text).lower()
+    built = set()
+    for name in os.listdir(directory):
+        if name.endswith('.whl') and name.count('-') >= 4:
+            project, version = name.split('-')[:2]
+            built.add((normal(project), version.lower()))
+    missing = []
+    for line in lines:
+        match = re.match(r'\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*==\s*([^\s;,]+)', line)
+        if not match or (normal(match.group(1)), match.group(2).lower()) not in built:
+            missing.append(line)
+    return missing
+
+
 def remove_duplicate_copies(requirements, python=PYTHON, log=print, run=subprocess.run):
     """Leave exactly one copy of each required project that has several.
 
@@ -227,6 +245,10 @@ def remove_duplicate_copies(requirements, python=PYTHON, log=print, run=subproce
     with tempfile.TemporaryDirectory(prefix='cyberpanel-requirements-') as downloads:
         pip(run, python, ['wheel', '--default-timeout=120', '--retries=3', '--no-deps',
                           '--wheel-dir', downloads] + lines, 'preparing wheels of ' + ', '.join(lines))
+        # Nothing is removed unless every replacement is ready to install offline.
+        missing = missing_wheels(downloads, lines)
+        if missing:
+            raise RuntimeError('no wheel was prepared for: ' + ', '.join(missing))
         for entry in found:
             for _ in range(entry['copies']):
                 pip(run, python, ['uninstall', '--yes', entry['name']], 'removing ' + entry['name'])
