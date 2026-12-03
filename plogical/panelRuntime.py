@@ -206,7 +206,8 @@ def pip(run, python, arguments, purpose, timeout=3600):
 
 
 def missing_wheels(directory, lines):
-    """The requirement lines (name==version) with no wheel of that name and version in directory."""
+    """The requirement lines with no wheel in directory: of that version for name==version,
+    of that project for an unpinned line (mysqlclient, filelock<4), where pip wheel chose it."""
     def normal(text):
         return re.sub(r'[-_.]+', '-', text).lower()
     built = set()
@@ -216,8 +217,13 @@ def missing_wheels(directory, lines):
             built.add((normal(project), version.lower()))
     missing = []
     for line in lines:
-        match = re.match(r'\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*==\s*([^\s;,]+)', line)
-        if not match or (normal(match.group(1)), match.group(2).lower()) not in built:
+        match = re.match(r'\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*(==\s*([^\s;,*]+)\s*(?:;|$))?', line)
+        if not match:
+            missing.append(line)
+        elif match.group(3):
+            if (normal(match.group(1)), match.group(3).lower()) not in built:
+                missing.append(line)
+        elif normal(match.group(1)) not in {project for project, _ in built}:
             missing.append(line)
     return missing
 

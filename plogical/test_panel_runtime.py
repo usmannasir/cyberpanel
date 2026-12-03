@@ -158,9 +158,12 @@ class InstallRequirementsTests(Fixture):
         for name in ('Django-5.2.20-py3-none-any.whl', 'cloudflare-2.20.0-py2.py3-none-any.whl',
                      'typing_extensions-4.12.2-py3-none-any.whl', 'Django-5.2.20.tar.gz'):
             self.write('wheels/' + name, 'x')
-        self.assertEqual(['Django==4.2.14', 'docker==7.1.0'], panelRuntime.missing_wheels(
+        self.write('wheels/mysqlclient-2.2.7-cp312-cp312-linux_x86_64.whl', 'x')
+        self.write('wheels/filelock-3.16.1-py3-none-any.whl', 'x')
+        self.assertEqual(['Django==4.2.14', 'docker==7.1.0', 'psutil'], panelRuntime.missing_wheels(
             str(self.base / 'wheels'), ['Django==5.2.20; python_version >= "3.10"', 'cloudflare==2.20.0',
-                                        'typing-extensions==4.12.2', 'Django==4.2.14', 'docker==7.1.0']))
+                                        'typing-extensions==4.12.2', 'Django==4.2.14', 'docker==7.1.0',
+                                        'mysqlclient', 'filelock<4', 'psutil']))
 
     def test_a_failed_download_or_build_removes_nothing(self):
         found = [{'line': 'Django==4.2.14', 'name': 'django', 'copies': 2}]
