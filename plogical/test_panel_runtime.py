@@ -123,18 +123,18 @@ class InstallRequirementsTests(Fixture):
         result = self.install([['Django==4.2.14'], []], duplicates=([], found, [])[1:])
         self.assertEqual(['django'], result['replaced'])
         verbs = [command[3] for command in self.calls]
-        self.assertEqual(['download', 'uninstall', 'uninstall', 'install', 'install'], verbs)
+        self.assertEqual(['wheel', 'uninstall', 'uninstall', 'install', 'install'], verbs)
         download, _, _, from_download, everything = self.calls
         self.assertIn('--no-deps', download)
-        self.assertEqual(['--no-index', '--find-links', download[download.index('--dest') + 1]],
+        self.assertEqual(['--no-index', '--find-links', download[download.index('--wheel-dir') + 1]],
                          from_download[4:7])
         self.assertEqual(['-r', str(self.base / 'requirments.txt')], everything[-2:])
 
-    def test_a_failed_download_removes_nothing(self):
+    def test_a_failed_download_or_build_removes_nothing(self):
         found = [{'line': 'Django==4.2.14', 'name': 'django', 'copies': 2}]
-        with self.assertRaisesRegex(RuntimeError, 'while downloading Django==4.2.14'):
-            self.install([['Django==4.2.14']], duplicates=(found,), failing='download')
-        self.assertEqual(['download'], [command[3] for command in self.calls])
+        with self.assertRaisesRegex(RuntimeError, 'while preparing wheels of Django==4.2.14'):
+            self.install([['Django==4.2.14']], duplicates=(found,), failing='wheel')
+        self.assertEqual(['wheel'], [command[3] for command in self.calls])
 
     def test_copies_left_after_the_replacement_end_the_upgrade(self):
         found = [{'line': 'Django==4.2.14', 'name': 'django', 'copies': 2}]
@@ -322,8 +322,8 @@ class StaleCopiesTests(Fixture):
         def pip(command, **options):
             # What pip does with these arguments, on the fake distributions.
             calls.append(command[3])
-            if command[3] == 'download':
-                Path(command[command.index('--dest') + 1], 'Django-5.2.20-py3-none-any.whl').write_text('wheel')
+            if command[3] == 'wheel':
+                Path(command[command.index('--wheel-dir') + 1], 'Django-5.2.20-py3-none-any.whl').write_text('wheel')
             elif command[3] == 'uninstall':
                 info = sorted(self.site.glob('*jango-*.dist-info'))[0]
                 for line in (info / 'RECORD').read_text().splitlines():
@@ -338,7 +338,7 @@ class StaleCopiesTests(Fixture):
 
         self.assertEqual(['django'], panelRuntime.remove_duplicate_copies(
             self.requirements, self.python, log=lambda text: None, run=pip))
-        self.assertEqual(['download', 'uninstall', 'uninstall', 'install'], calls)
+        self.assertEqual(['wheel', 'uninstall', 'uninstall', 'install'], calls)
         self.assertEqual(['django-5.2.20.dist-info'], [path.name for path in self.site.glob('*jango-*.dist-info')])
         self.assertFalse((self.site / 'django' / 'baseconv.py').exists())
         self.assertFalse((self.site / 'django' / 'datetime_safe.py').exists())
