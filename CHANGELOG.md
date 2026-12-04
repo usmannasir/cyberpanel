@@ -4,6 +4,64 @@ All notable changes to CyberPanel are documented here. The canonical,
 continuously updated changelog also lives at
 https://cyberpanel.net/KnowledgeBase/home/change-logs/
 
+## v3.0.22 (build 22) — 2026-12-04
+
+The panel moves to Django 5.2 LTS. Upgrades check the database server before
+changing anything and leave one copy of each Python package in the panel.
+
+### Django
+- Django 5.2.20 LTS on servers whose panel Python is 3.10 or newer: Ubuntu
+  22.04, 24.04 and 26.04 and AlmaLinux 10. Earlier builds ran Django 4.2.14;
+  Django 4.2 LTS left upstream support in April 2026, 5.2 LTS is supported
+  until April 2028.
+- AlmaLinux 9 (panel Python 3.9, which Django 5.2 does not support): Django
+  4.2.30, the last 4.2 release. Moving these servers to 5.2 needs a newer
+  Python for the panel and is left for a later release.
+- AlmaLinux 8, Ubuntu 20.04 and 18.04 and CentOS 7 keep Django 3.1.3
+  (`requirments-old.txt`, unchanged).
+- The requirements file selects the version with a pip environment marker,
+  and the upgrade command reads the pin that applies to the panel's Python.
+- No new database migrations. The settings name the automatic primary-key
+  type, so Django 5.2 does not propose any, and keep `USE_L10N` only for
+  Django 3.1 (5.0 removed it).
+
+### Upgrade
+- Django 5.2 cannot use MariaDB older than 10.5 or MySQL older than 8.0.11.
+  When the upgrade would install Django 5.2 on such a server, the upgrade
+  command, the panel page and automatic updates now stop before any change
+  with exit code 69 and the message "Upgrade stopped before any change: this
+  CyberPanel release moves the panel to Django 5.2, which needs MariaDB 10.5
+  or MySQL 8.0.11 or later. The panel database server runs ...". The server
+  keeps its current version; upgrade the database server, then run the
+  upgrade again. The upgrade also stops when the version of the database
+  server cannot be read. Servers that keep Django 4.2 or 3.1 are not checked.
+- Earlier upgrades installed the panel's packages with `--ignore-installed`,
+  which could leave the record of an old copy beside the new one (for example
+  Django 4.2.14 beside 5.2.20). The package tools and the requirements check
+  could then read one version while the panel loaded the other. The upgrade
+  now keeps one copy of each package: it first builds a wheel of every
+  duplicated package and checks that each one is there, then removes the
+  copies and installs a single one from those wheels. If a wheel cannot be
+  built, nothing is removed and the upgrade stops.
+- The upgrade command and the panel page end with a check that the panel's
+  Python loads the Django version this release pins, and the upgrade log
+  names the copies it replaced, for example "Python requirements of this
+  release (requirments.txt): installed; one copy left of: django; the panel's
+  Python loads Django 5.2.20, the version this release pins".
+
+### Tests
+- New: `plogical/test_database_version_gate.py` (16 tests),
+  `plogical/test_panel_runtime.py` (29); `install/test_upgrade_runtime_requirements.py`
+  covers duplicate removal and the build-21 helper that lacks it (40).
+
+### When the changes apply
+- New installs get the new Django at once. Servers on build 21 or older get
+  it with the upgrade command, from Version Management, or through automatic
+  updates once the signed release file names build 22.
+- Before upgrading, check the database server's version with `mysql -V`:
+  the systems that move to Django 5.2 need MariaDB 10.5 or MySQL 8.0.11 or
+  later. Take a snapshot first, as for any upgrade.
+
 ## v3.0.21 (build 21) — 2026-11-25
 
 Upgrades from releases older than 3.0.8 no longer stop at the mail check, and

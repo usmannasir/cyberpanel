@@ -1,5 +1,5 @@
 VERSION = '3.0'
-BUILD = 21
+BUILD = 22
 FULL_VERSION = '%s.%s' % (VERSION, BUILD)
 
 
