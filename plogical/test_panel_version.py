@@ -15,10 +15,10 @@ from cyberpanel_version import (
 
 class PanelVersionTests(unittest.TestCase):
 
-    def test_release_version_is_3_0_21(self):
+    def test_release_version_is_3_0_22(self):
         self.assertEqual('3.0', VERSION)
-        self.assertEqual(21, BUILD)
-        self.assertEqual('3.0.21', FULL_VERSION)
+        self.assertEqual(22, BUILD)
+        self.assertEqual('3.0.22', FULL_VERSION)
 
     def test_public_version_file_matches_runtime_version(self):
         version_path = pathlib.Path(__file__).parents[1] / 'version.txt'
