@@ -29,7 +29,8 @@ while [ "$ATTEMPT" -le 3 ]; do
     HTTP_CODE=$(curl -s -o /usr/local/cyberpanel_upgrade.sh -w "%{http_code}" "$UPGRADE_URL" 2>/dev/null)
     if [ "$HTTP_CODE" = "200" ] && head -n 1 /usr/local/cyberpanel_upgrade.sh | grep -q '^#!'; then
         chmod 700 /usr/local/cyberpanel_upgrade.sh
-        exec /usr/local/cyberpanel_upgrade.sh
+        # Options given to this command (--preserve-csf, for one) belong to the upgrader.
+        exec /usr/local/cyberpanel_upgrade.sh "$@"
     fi
     echo "Failed to download upgrade script from GitHub (HTTP ${HTTP_CODE:-unknown}), attempt $ATTEMPT of 3."
     if [ "$HTTP_CODE" = "429" ]; then

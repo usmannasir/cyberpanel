@@ -11,15 +11,24 @@ import sys
 import tarfile
 
 CSF_UPGRADE_MESSAGE = (
-    'Upgrade stopped: CSF files were detected. Use --preserve-csf with the current '
-    'upgrader to keep and verify the existing firewall, or complete a reviewed '
-    'manual firewall migration. CSF has not been removed.'
+    'Upgrade stopped: CSF files were detected. Nothing was changed and CSF has not been removed. '
+    'Without --preserve-csf an upgrade needs a reviewed manual firewall migration first. '
+    'To upgrade and keep CSF, run this in a terminal as root: '
+    'sh <(curl https://raw.githubusercontent.com/usmannasir/cyberpanel/stable/preUpgrade.sh || '
+    'wget -O - https://raw.githubusercontent.com/usmannasir/cyberpanel/stable/preUpgrade.sh) --preserve-csf'
 )
 CSF_PRESERVATION_VERSION = 1
 STATE_ENV = 'CYBERPANEL_CSF_STATE'
 ROOTS = ('/etc/csf', '/usr/local/csf', '/usr/sbin/csf', '/usr/sbin/lfd')
 PLUGIN = '/usr/local/CyberCP/configservercsf'
 REGISTRY = '/home/cyberpanel/plugins/configservercsf'
+# CyberPanel's own "Install CSF" (plogical/csf.py) points the CSF web interface
+# at the panel's certificate with these two links. The panel owns the files they
+# name and every upgrade keeps them; the links themselves are in the snapshot.
+PANEL_CERTIFICATE_LINKS = {
+    '/etc/csf/ui/server.crt': '/usr/local/lscp/conf/cert.pem',
+    '/etc/csf/ui/server.key': '/usr/local/lscp/conf/key.pem',
+}
 
 
 def preserving_csf():
@@ -86,7 +95,7 @@ def _check_link_coverage(files, roots):
     regular_files = {os.path.realpath(path) for path in roots
                      if os.path.isfile(path) and not os.path.islink(path)}
     for path, metadata in files.items():
-        if 'link' not in metadata:
+        if 'link' not in metadata or PANEL_CERTIFICATE_LINKS.get(path) == metadata['link']:
             continue
         target = os.path.realpath(path)
         if target not in regular_files and not any(

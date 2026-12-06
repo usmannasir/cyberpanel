@@ -129,6 +129,38 @@ class PreservationTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'outside the recovery snapshot'):
             csf._check_link_coverage(csf._tree((str(self.root),)), [str(self.root)])
 
+    def panel_installed(self):
+        """The two links CyberPanel's own "Install CSF" leaves in /etc/csf/ui (recorded on AlmaLinux 8, 6 Dec 2026)."""
+        return {'/etc/csf/ui/server.crt': {'mode': 0o777, 'uid': 0, 'gid': 0, 'link': '/usr/local/lscp/conf/cert.pem'},
+                '/etc/csf/ui/server.key': {'mode': 0o777, 'uid': 0, 'gid': 0, 'link': '/usr/local/lscp/conf/key.pem'}}
+
+    def test_the_panel_certificate_links_of_a_panel_installed_csf_are_accepted(self):
+        csf._check_link_coverage(self.panel_installed(), ['/etc/csf'])
+
+    def test_those_paths_linked_anywhere_else_are_still_rejected(self):
+        for path, target in (('/etc/csf/ui/server.crt', '/usr/local/lscp/conf/key.pem'),
+                             ('/etc/csf/ui/server.key', '/root/.ssh/id_rsa'),
+                             ('/etc/csf/ui/server.crt', '../../../usr/local/lscp/conf/cert.pem')):
+            files = self.panel_installed()
+            files[path]['link'] = target
+            with self.subTest(path=path, target=target), \
+                    self.assertRaisesRegex(RuntimeError, 'outside the recovery snapshot: ' + path):
+                csf._check_link_coverage(files, ['/etc/csf'])
+
+    def test_another_link_to_the_panel_certificate_is_still_rejected(self):
+        files = {'/etc/csf/extra.pem': {'mode': 0o777, 'uid': 0, 'gid': 0, 'link': '/usr/local/lscp/conf/cert.pem'}}
+        with self.assertRaisesRegex(RuntimeError, 'outside the recovery snapshot: /etc/csf/extra.pem'):
+            csf._check_link_coverage(files, ['/etc/csf'])
+
+    def test_the_stop_message_gives_the_whole_command(self):
+        self.assertIn('run this in a terminal as root: sh <(curl https://raw.githubusercontent.com/usmannasir/'
+                      'cyberpanel/stable/preUpgrade.sh || wget -O - ', csf.CSF_UPGRADE_MESSAGE)
+        self.assertTrue(csf.CSF_UPGRADE_MESSAGE.endswith('/preUpgrade.sh) --preserve-csf'))
+        root = Path(__file__).resolve().parents[1]
+        # The shell prints the same sentence, and the one-line command hands its options to the upgrader.
+        self.assertIn(csf.CSF_UPGRADE_MESSAGE, (root / 'cyberpanel_upgrade.sh').read_text())
+        self.assertIn('exec /usr/local/cyberpanel_upgrade.sh "$@"\n', (root / 'preUpgrade.sh').read_text())
+
     def test_linked_root_cannot_claim_its_target_is_backed_up(self):
         link = self.root / 'external-root'
         link.symlink_to('/etc')
