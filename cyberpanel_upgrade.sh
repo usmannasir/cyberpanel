@@ -25,7 +25,7 @@ Check_CSF_Migration() {
     [[ "$argument" = "--preserve-csf" ]] && preserve=1
   done
   if [[ "$preserve" -ne 1 ]]; then
-    echo "Upgrade stopped: CSF files were detected. Use --preserve-csf with the current upgrader, or complete a reviewed manual firewall migration. CSF has not been removed." >&2
+    echo "Upgrade stopped: CSF files were detected. Nothing was changed and CSF has not been removed. Without --preserve-csf an upgrade needs a reviewed manual firewall migration first. To upgrade and keep CSF, run this in a terminal as root: sh <(curl https://raw.githubusercontent.com/usmannasir/cyberpanel/stable/preUpgrade.sh || wget -O - https://raw.githubusercontent.com/usmannasir/cyberpanel/stable/preUpgrade.sh) --preserve-csf" >&2
     exit 1
   fi
   [[ "$EUID" -eq 0 ]] || { echo 'CSF preservation requires root.' >&2; exit 1; }
