@@ -328,19 +328,26 @@ class OLSService:
     def _previous_generation(self, master, processes, strays):
         """{pid: start ticks} when every stray belongs to an earlier generation of this service, else None.
 
-        The master must belong to a vendor OLS service. Each stray's tree must
-        end in a process whose parent is init, started before the master, and
-        every stray must sit in exactly the master's control group. That root
-        is the old main (the master's own command line) or, once the old main
-        has exited, one of its workers or its CGI daemon left under init (an
-        OpenLiteSpeed process title). A process that is exiting has already lost
-        its command line and control group; it is waited for, never ended (see
-        _end_previous_generation). Anything else stays an unmanaged process.
+        The master must belong to a vendor OLS service or to no service at all:
+        OpenLiteSpeed started with `lswsctrl start` from a login session runs in
+        that session's control group (see supervising_unit). A graceful restart
+        forks the new main from the old one, so a generation always sits in the
+        control group of the one before it, inside the unit or outside it. Each
+        stray's tree must end in a process whose parent is init, started before
+        the master, and every stray must sit in exactly the master's control
+        group. That root is the old main (the master's own command line) or,
+        once the old main has exited, one of its workers or its CGI daemon left
+        under init (an OpenLiteSpeed process title). A process that is exiting
+        has already lost its command line and control group; it is waited for,
+        never ended (see _end_previous_generation). Anything else stays an
+        unmanaged process, as does everything beside a master that another
+        service owns.
         """
         try:
             master_cmdline = (self.proc / str(master) / 'cmdline').read_bytes()
             master_cgroup = (self.proc / str(master) / 'cgroup').read_text()
-            if process_owner(master_cgroup) not in VENDOR_UNITS or not master_cmdline:
+            process_owner(master_cgroup)  # a vendor unit or no service; any other service raises
+            if not master_cmdline:
                 return None
         except (FileNotFoundError, ProcessLookupError, RuntimeError):
             return None
@@ -369,6 +376,47 @@ class OLSService:
                 return None
             generation[pid] = processes[pid][1]
         return generation
+
+    # The panel page shows about 900 characters of a refusal.
+    UNMANAGED_DESCRIBED = 4  # processes described in it
+    UNMANAGED_LISTED = 24    # most PIDs its kill command may list
+
+    def _unmanaged(self, master, processes, strays):
+        """The refusal for processes of the installed binary that belong neither to the running
+        server nor to an earlier generation of it. It names them: PID, parent, command line and
+        control group are what tells a leftover from something else, and this message is all the
+        panel page shows."""
+        def group(pid):
+            try:
+                for line in (self.proc / str(pid) / 'cgroup').read_text().splitlines():
+                    fields = line.split(':', 2)
+                    if len(fields) == 3 and ((fields[0] == '0' and fields[1] == '')
+                                             or 'name=systemd' in fields[1].split(',')):
+                        return fields[2][-70:]
+            except (OSError, UnicodeDecodeError):
+                pass
+            return 'unknown control group'
+
+        def title(pid):
+            try:
+                raw = (self.proc / str(pid) / 'cmdline').read_bytes()
+            except OSError:
+                raw = b''
+            text = ''.join(char if char.isprintable() else ' '
+                           for char in raw.decode('utf-8', 'replace').replace('\x00', ' ')).strip()
+            return text[:48] or 'exiting'
+
+        pids = sorted(strays)
+        described = pids[:self.UNMANAGED_DESCRIBED]
+        found = '; '.join('PID %d (parent %d, %s, %s)' % (pid, processes[pid][0], title(pid), group(pid))
+                          for pid in described)
+        if len(pids) > len(described):
+            found += '; and %d more' % (len(pids) - len(described))
+        command = ' (kill -9 %s)' % ' '.join(str(pid) for pid in pids) if len(pids) <= self.UNMANAGED_LISTED else ''
+        return RuntimeError(
+            'An unmanaged OLS process is also running: %s. The running server is main PID %d (%s). '
+            'If these are left over from an earlier restart of OpenLiteSpeed, end them%s '
+            'and run the upgrade again' % (found, master, group(master), command))
 
     def _end_previous_generation(self, generation):
         """SIGKILL exactly the processes observed, each identified again by start time and binary first.
@@ -629,8 +677,13 @@ class OLSService:
         if claims != ({owner} if owner else set()):
             raise RuntimeError('OLS systemd unit and process control group disagree')
 
-    def supervising_unit(self, master):
+    def supervising_unit(self, master, earlier=()):
         """The one vendor unit that is active with exactly this master as its MainPID, else None.
+
+        Beside an earlier generation of this master (`earlier`: the roots of that
+        generation, see _previous_generation) the unit may still name the earlier
+        main: systemd keeps it as MainPID until it exits and then reads the PID
+        file again (see _unit_check).
 
         Asked only for a master whose control group belongs to no service. Before
         3.0.9 an upgrade started on the Version Management page ran `lswsctrl stop`
@@ -645,12 +698,13 @@ class OLSService:
         """
         if not Path('/run/systemd/system').is_dir():
             return None
+        named = {str(master)} | {str(pid) for pid in earlier}
         units = set()
         for unit in sorted(VENDOR_UNITS):
             result = run(['systemctl', 'show', unit, '--property=Id,LoadState,ActiveState,MainPID'])
             values = dict(line.split('=', 1) for line in result.stdout.splitlines() if '=' in line)
             if (not result.returncode and values.get('LoadState') == 'loaded'
-                    and values.get('ActiveState') == 'active' and values.get('MainPID') == str(master)
+                    and values.get('ActiveState') == 'active' and values.get('MainPID') in named
                     and values.get('Id') in VENDOR_UNITS):
                 units.add(values['Id'])
         return units.pop() if len(units) == 1 else None
@@ -848,7 +902,7 @@ class OLSService:
         if strays:
             generation = self._previous_generation(master, processes, strays)
             if generation is None:
-                raise RuntimeError('An unmanaged OLS process is also running')
+                raise self._unmanaged(master, processes, strays)
             # Raised only after the master's own unit checks below have passed.
             previous = OLSPreviousGeneration(generation)
             roots = sorted(pid for pid in generation if processes[pid][0] == 1)
@@ -868,7 +922,7 @@ class OLSService:
                 # being stopped keeps the manager established before the stop action.
                 owner = self.draining[2]
             else:
-                owner = self.supervising_unit(master)
+                owner = self.supervising_unit(master, roots)
         if self.draining is not None:
             if (master, processes[master][1], owner) == self.draining:
                 if previous is not None:
@@ -879,7 +933,7 @@ class OLSService:
             if owner == self.draining[2] and started_before(self.draining[1], processes[master][1]):
                 raise OLSStartedDuringStop(master)
             if previous is not None:
-                raise RuntimeError('An unmanaged OLS process is also running')
+                raise self._unmanaged(master, processes, strays)
         self._unit_check(lambda pid: self.verify_unit_claims(pid, owner), master, roots)
         if self.manager_identified and owner != self.unit:
             raise RuntimeError('OLS changed its service manager')
@@ -1041,8 +1095,7 @@ class OLSService:
         self.verify_mapped_bundle(expected)
         if self.outside_its_unit(expected):
             # A reload forks the new main from the old one: it would stay outside the unit's
-            # control group, where what the old generation leaves behind cannot be told from
-            # an unmanaged process. A stop and a start through the unit load the same
+            # control group. A stop and a start through the unit load the same
             # configuration and put OpenLiteSpeed back into the unit's own control group.
             self.change('stop', expected)
             self.change('start', None)

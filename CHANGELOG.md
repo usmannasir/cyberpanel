@@ -62,6 +62,24 @@ changing anything and leave one copy of each Python package in the panel.
   the systems that move to Django 5.2 need MariaDB 10.5 or MySQL 8.0.11 or
   later. Take a snapshot first, as for any upgrade.
 
+### Fixed later in build 22 (2026-12-06)
+- An upgrade no longer stops with exit code 78 and "Custom OLS overlay
+  aborted: An unmanaged OLS process is also running" on a server where
+  OpenLiteSpeed was started with `lswsctrl start` from a terminal (for
+  example after an earlier upgrade had left it stopped) and has been
+  restarted gracefully since: by the panel's own job after an `.htaccess`
+  change, or with `lswsctrl restart`. Started that way OpenLiteSpeed runs
+  outside its service's control group; each graceful restart leaves the old
+  main process and its busy workers there until their connections end, and
+  the upgrade took those for processes that do not belong to the server. It
+  now recognises them as it already did inside the service: it waits 60
+  seconds for them and then ends them. Reproduced on Ubuntu 22.04 upgrading
+  from 3.0.16 with one slow download open across a restart.
+- When processes of the OpenLiteSpeed binary really belong neither to the
+  running server nor to an earlier generation of it, the refusal now names
+  them (PID, parent, command line, control group), the running main process
+  and the command that ends them, instead of the bare sentence.
+
 ## v3.0.21 (build 21) — 2026-11-25
 
 Upgrades from releases older than 3.0.8 no longer stop at the mail check, and
