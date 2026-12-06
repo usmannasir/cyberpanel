@@ -33,6 +33,9 @@ LFD_DENY_RULE = re.compile(r'-A DENY(?:IN|OUT) -[sd] \S+ ')
 LFD_DENY_MEMBER = re.compile(r'add chain_(?:6_)?DENY ')
 NFT_CHAIN = re.compile(r'\s*chain (\S+) \{')
 NFT_DENY_RULE = re.compile(r'\s*(?:[io]ifname != "lo" )?ip6? [sd]addr \S+ ')
+UFW_BINARY = '/usr/sbin/ufw'
+UFW_CONF = '/etc/ufw/ufw.conf'
+UFW_ENABLED = re.compile(r'\s*ENABLED\s*=\s*["\']?yes["\']?\s*$', re.IGNORECASE)
 STATE_ENV = 'CYBERPANEL_CSF_STATE'
 ROOTS = ('/etc/csf', '/usr/local/csf', '/usr/sbin/csf', '/usr/sbin/lfd')
 PLUGIN = '/usr/local/CyberCP/configservercsf'
@@ -70,6 +73,29 @@ def _run(command, allowed=(0,)):
         raise RuntimeError('CSF preservation check failed: %s (exit %s)' %
                            (command[0], result.returncode))
     return result.stdout.strip()
+
+
+def _ufw_switched_on():
+    # ufw.service is a one-shot unit: started at boot it reads "active" until the
+    # next boot, also after ufw was switched off or its package removed (which
+    # CyberPanel's own installer does on Ubuntu). ufw itself loads its rules only
+    # when its configuration says ENABLED=yes.
+    if not (shutil.which('ufw') or os.path.exists(UFW_BINARY)):
+        return False
+    try:
+        with open(UFW_CONF) as source:
+            return any(UFW_ENABLED.match(line) for line in source)
+    except OSError:
+        return True
+
+
+def _competing_firewall():
+    for unit in ('firewalld.service', 'ufw.service', 'imunify360.service'):
+        if _run(['systemctl', 'is-active', unit], allowed=(0, 3, 4)) == 'active':
+            if unit == 'ufw.service' and not _ufw_switched_on():
+                continue
+            return unit
+    return None
 
 
 def _service_state():
@@ -194,9 +220,9 @@ def prepare(directory):
         raise RuntimeError('A regular CSF configuration directory is required.')
     if not os.access('/usr/sbin/csf', os.X_OK):
         raise RuntimeError('The existing CSF executable is missing; no upgrade changes were made.')
-    for unit in ('firewalld.service', 'ufw.service', 'imunify360.service'):
-        if _run(['systemctl', 'is-active', unit], allowed=(0, 3, 4)) == 'active':
-            raise RuntimeError('CSF preservation does not support an active competing firewall: ' + unit)
+    competing = _competing_firewall()
+    if competing:
+        raise RuntimeError('CSF preservation does not support an active competing firewall: ' + competing)
     roots = [path for path in ROOTS if os.path.lexists(path)]
     for unit in ('csf.service', 'lfd.service'):
         fragment = _run(['systemctl', 'show', unit, '--property=FragmentPath', '--value'])
