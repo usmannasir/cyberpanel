@@ -4,9 +4,9 @@
 {% block title %}{% trans "Webmail - CyberPanel" %}{% endblock %}
 {% block content %}
 
-<link rel="stylesheet" href="{% static 'webmail/webmail.css' %}?v=20260921-2">
+<link rel="stylesheet" href="{% static 'webmail/webmail.css' %}?v=20261206-1">
 
-<div class="webmail-container" ng-class="{'wm-reading': viewMode === 'read', 'wm-detail-active': viewMode !== 'list'}" ng-controller="webmailCtrl" ng-init="init()">
+<div class="webmail-container" ng-class="{'wm-reading': viewMode === 'read', 'wm-detail-active': viewMode !== 'list'}" ng-controller="webmailCtrl" ng-init="{% if standalone_webmail %}mailboxSignIn = true; {% endif %}init()">
 
     {% if not standalone_webmail %}
     <div id="cybermailBanner" style="display:none;flex-shrink:0;">
@@ -24,6 +24,13 @@
     function dismissCyberMailBanner(){document.getElementById('cybermailBanner').style.display='none';document.cookie='cybermail_dismiss=1; path=/; max-age='+7*86400;}
     </script>
 
+    <div class="wm-signin-ended" id="wm-signin-ended" role="alert" ng-if="signInEnded">
+        {% blocktrans trimmed %}Your sign-in has ended, or this browser has signed in to another mailbox with that mailbox's own password. Your message is still here. <a href="/webmail/" target="_blank" rel="noopener">Open webmail in a new tab</a>. Sign in there if asked. If the webmail there has a "Sign Out" link in its menu, use it. Then come back to this page.{% endblocktrans %}
+    </div>
+    {% else %}
+    <div class="wm-signin-ended" id="wm-signin-ended" role="alert" ng-if="signInEnded">
+        {% blocktrans trimmed %}Your sign-in to this mailbox has ended: its password was changed, or the sign-in ran out. Your message is still here. <a href="/webmail/login" target="_blank" rel="noopener">Sign in to this mailbox again in a new tab</a>, then come back to this page.{% endblocktrans %}
+    </div>
     {% endif %}
 
     <!-- Account Switcher Bar -->
@@ -480,6 +487,53 @@
                         </button>
                     </div>
                 </div>
+                {% if standalone_webmail %}
+                <div class="wm-section-header wm-password-header">
+                    <h3>{% trans "Change password" %}</h3>
+                </div>
+                <form class="wm-settings-form wm-password-form" ng-submit="changePassword()" novalidate>
+                    <p class="wm-password-intro">{% trans "This is the password of your mailbox. After you change it, use the new password here and in every mail app on your phone and computer." %}</p>
+                    <div class="wm-field">
+                        <label for="wm-current-password">{% trans "Current password" %}</label>
+                        <input type="password" id="wm-current-password" class="form-control"
+                               ng-model="passwordForm.current" autocomplete="current-password" maxlength="200">
+                    </div>
+                    <div class="wm-field">
+                        <label for="wm-new-password">{% trans "New password" %}</label>
+                        <input type="password" id="wm-new-password" class="form-control"
+                               ng-model="passwordForm.next" autocomplete="new-password" maxlength="200"
+                               aria-describedby="wm-new-password-hint">
+                        <small class="wm-field-hint" id="wm-new-password-hint">{% trans "At least 8 characters. English letters, digits, spaces and keyboard symbols." %}</small>
+                    </div>
+                    <div class="wm-field">
+                        <label for="wm-confirm-password">{% trans "New password again" %}</label>
+                        <input type="password" id="wm-confirm-password" class="form-control"
+                               ng-model="passwordForm.confirm" autocomplete="new-password" maxlength="200">
+                    </div>
+                    <div class="wm-password-result" id="wm-password-result" role="alert" ng-if="passwordResult"
+                         ng-class="(passwordResult === 'changed' || passwordResult === 'relogin') ? 'wm-password-ok' : 'wm-password-error'"
+                         ng-switch="passwordResult">
+                        <span ng-switch-when="changed">{% trans "Your password has been changed. Use the new password from now on, also in the mail apps on your phone and computer. You stay signed in here; any other browser signed in with this mailbox's password has been signed out." %}</span>
+                        <span ng-switch-when="relogin">{% trans "Your password has been changed. Sign in again with the new password, and use it from now on in the mail apps on your phone and computer." %}</span>
+                        <span ng-switch-when="missing">{% trans "Enter the current password and the new password twice." %}</span>
+                        <span ng-switch-when="mismatch">{% trans "The two new passwords are not the same." %}</span>
+                        <span ng-switch-when="short">{% trans "The new password is too short. Use at least 8 characters." %}</span>
+                        <span ng-switch-when="long">{% trans "The new password is too long. Use 72 characters at most." %}</span>
+                        <span ng-switch-when="characters">{% trans "The new password can contain English letters, digits, spaces and keyboard symbols only." %}</span>
+                        <span ng-switch-when="wrong">{% trans "The current password is not correct." %}</span>
+                        <span ng-switch-when="locked">{% trans "Too many wrong attempts. Wait 15 minutes, then try again." %}</span>
+                        <span ng-switch-when="same">{% trans "The new password is the same as the current one." %}</span>
+                        <span ng-switch-when="signin">{% trans "You are no longer signed in to this mailbox. Sign in again, then change the password." %}</span>
+                        <span ng-switch-when="reload">{% trans "This page is out of date. Reload it and try again." %}</span>
+                        <span ng-switch-default>{% trans "The password was not changed because of a problem on the server. Try again." %}</span>
+                    </div>
+                    <div class="wm-form-actions">
+                        <button type="submit" class="btn btn-primary" id="wm-change-password" ng-disabled="passwordBusy">
+                            <i class="fa fa-key"></i> {% trans "Change password" %}
+                        </button>
+                    </div>
+                </form>
+                {% endif %}
             </div>
 
             <!-- Empty State -->
@@ -492,6 +546,6 @@
     </div>
 </div>
 
-<script src="{% static 'webmail/webmail.js' %}?v=10"></script>
+<script src="{% static 'webmail/webmail.js' %}?v=11"></script>
 
 {% endblock %}

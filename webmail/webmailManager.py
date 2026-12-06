@@ -13,7 +13,7 @@ from .services.email_composer import EmailComposer
 from .services.email_parser import EmailParser
 from .services.sieve_client import SieveClient
 from .services import image_proxy
-from . import mailbox_secret
+from . import mailbox_secret, password_change
 from plogical.securityUtils import record_rate_limit_failure
 
 import plogical.CyberCPLogFileWriter as logging
@@ -21,6 +21,18 @@ import plogical.CyberCPLogFileWriter as logging
 WEBMAIL_CONF = '/etc/cyberpanel/webmail.conf'
 WEBMAIL_LOGIN_FAILURE_LIMIT = 10
 WEBMAIL_LOGIN_FAILURE_WINDOW = 300
+# What the panel's session check answers a call without a session.
+NEED_SESSION = 'This request need session.'
+
+
+class NotThisSessionsMailbox(Exception):
+    """A page named a mailbox this session cannot act for: the page was left
+    open from another sign-in of this browser, or the mailbox is gone.  The
+    call is answered as one without a session (the page then asks for the
+    sign-in), never for another mailbox in the named one's place."""
+
+    def __init__(self):
+        super().__init__(NEED_SESSION)
 
 
 class WebmailManager:
@@ -62,20 +74,57 @@ class WebmailManager:
             keyMaterial.encode('utf-8')
         ).hexdigest()
 
+    def _may_use(self, named):
+        """Whether this session acts for the mailbox a page names: its own
+        mailbox for a mailbox sign-in (that mailbox and no other, also when
+        the browser has a panel login too), one the panel user manages
+        otherwise."""
+        session = self.request.session
+        if session.get('webmail_standalone'):
+            return mailbox_secret.same_mailbox(named, session.get('webmail_email'))
+        try:
+            return named in self._get_managed_accounts()
+        except Exception:
+            return False
+
     def _get_email(self):
-        # Check for explicit email in POST body (from account switcher)
-        # This ensures the correct account is used even if session is stale
+        """The mailbox this call is for.  The page says which one it shows
+        (fromAccount); raises NotThisSessionsMailbox when that is not one this
+        session acts for.  A call without a name is for the session's mailbox,
+        and is refused the same way once a panel login does not act for it."""
+        session = self.request.session
+        explicit = ''
         try:
             data = json.loads(self.request.body)
-            explicit = data.get('fromAccount', '')
-            if explicit:
-                accounts = self._get_managed_accounts()
-                if explicit in accounts:
-                    self.request.session['webmail_email'] = explicit
-                    return explicit
+            if isinstance(data, dict):
+                explicit = data.get('fromAccount', '')
         except Exception:
-            pass
-        return self.request.session.get('webmail_email')
+            # Not JSON: a form (the attachment download, Send).
+            try:
+                explicit = self.request.POST.get('fromAccount', '')
+            except Exception:
+                explicit = ''
+        if explicit and not self._may_use(explicit):
+            raise NotThisSessionsMailbox()
+        if explicit and not session.get('webmail_standalone'):
+            # The account switcher of the panel's webmail.
+            session['webmail_email'] = explicit
+            return explicit
+        if self._left_behind():
+            raise NotThisSessionsMailbox()
+        return session.get('webmail_email')
+
+    def _left_behind(self):
+        """Whether the session's mailbox is one its panel login does not act
+        for: an earlier panel login of this browser was reading it, or it is
+        no longer among the mailboxes this user manages.  It is taken out of
+        the session then."""
+        session = self.request.session
+        address = session.get('webmail_email')
+        if not address or session.get('webmail_standalone') or self._may_use(address):
+            return False
+        session.pop('webmail_email', None)
+        return True
 
     def _get_master_config(self):
         """Read master user config from /etc/cyberpanel/webmail.conf"""
@@ -158,11 +207,14 @@ class WebmailManager:
 
     def loadWebmail(self):
         from plogical.httpProc import httpProc
-        email = self._get_email()
+        # The page is for the session's mailbox, whatever the request holds.
+        self._left_behind()
+        email = self.request.session.get('webmail_email')
         accounts = self._get_managed_accounts()
 
         if self.request.session.get('webmail_standalone'):
-            if not email or not mailbox_secret.password(self.request):
+            if (not email or not mailbox_secret.password(self.request)
+                    or not mailbox_secret.still_current(self.request)):
                 return redirect('/webmail/login')
             return render(self.request, 'webmail/index.html', {
                 'email': email,
@@ -225,12 +277,56 @@ class WebmailManager:
             return self._error('Login failed. Check the email address and password.')
 
         cache.delete(failureCacheKey)
+        # The mailbox as the panel stores it, whatever capitals were typed.
+        email_addr = mailbox_secret.mailbox_address(email_addr)
         self.request.session.cycle_key()
         self.request.session['webmail_email'] = email_addr
         self.request.session['webmail_standalone'] = True
         response = mailbox_secret.store(self.request, self._success(), password)
+        mailbox_secret.remember_stored(
+            self.request, mailbox_secret.stored_password(email_addr))
         self.request.session.set_expiry(mailbox_secret.LIFETIME)
         self.request.session.save()
+        return response
+
+    def apiChangePassword(self):
+        """The signed-in mailbox user sets a new password for their own mailbox."""
+        data = self._get_post_data()
+        try:
+            outcome = password_change.attempt(self.request, data, IMAPClient)
+        except Exception as error:
+            # Never str(error): nothing typed into the form may reach an answer or a log.
+            logging.CyberCPLogFileWriter.writeToFile(
+                'Webmail password change did not complete (%s)' % type(error).__name__)
+            outcome = 'failed'
+        answer = {
+            'status': 1 if outcome == password_change.CHANGED else 0,
+            'code': outcome,
+            'error_message': password_change.MESSAGES[outcome],
+        }
+        if outcome != password_change.CHANGED:
+            return self._json_response(answer)
+        answer['error_message'] = 'None'
+        answer['message'] = password_change.MESSAGES[outcome]
+        # This browser stays signed in: its session now opens the mailbox with the
+        # new password, under a new key.  Every other session of this mailbox has
+        # ended (mailbox_secret.still_current).
+        try:
+            response = mailbox_secret.store(
+                self.request, self._json_response(answer), data['newPassword'])
+            self.request.session.set_expiry(mailbox_secret.LIFETIME)
+            self.request.session.save()
+        except Exception as error:
+            # The mailbox has its new password; only this browser's session could
+            # not be carried over (signed out in another tab meanwhile).  Say so,
+            # rather than let the failed session write turn into "not changed".
+            logging.CyberCPLogFileWriter.writeToFile(
+                'Webmail password change: changed, session not carried over (%s)'
+                % type(error).__name__)
+            self.request.session.modified = False
+            answer['code'] = password_change.CHANGED_SIGN_IN
+            answer['message'] = password_change.MESSAGES[password_change.CHANGED_SIGN_IN]
+            return self._json_response(answer)
         return response
 
     def apiLogout(self):
@@ -245,12 +341,14 @@ class WebmailManager:
         """Auto-login for CyberPanel users."""
         if self.request.session.get('webmail_standalone'):
             current = self._get_email()
-            if not current or not mailbox_secret.password(self.request):
+            if (not current or not mailbox_secret.password(self.request)
+                    or not mailbox_secret.still_current(self.request)):
                 return self._error('Mailbox session expired.')
             return self._success({'email': current, 'accounts': [current]})
 
         accounts = self._get_managed_accounts()
         if not accounts:
+            self.request.session.pop('webmail_email', None)
             return self._error('No email accounts found for your user.')
         # Preserve previously selected account if still valid
         current = self.request.session.get('webmail_email')
@@ -270,7 +368,7 @@ class WebmailManager:
         data = self._get_post_data()
         email = data.get('email', '')
         accounts = self._get_managed_accounts()
-        if email not in accounts:
+        if email not in accounts or self.request.session.get('webmail_standalone'):
             return self._error('You do not have access to this account.')
         self.request.session['webmail_email'] = email
         return self._success({'email': email})
@@ -406,8 +504,10 @@ class WebmailManager:
             if self.request.content_type and 'multipart' in self.request.content_type:
                 from_account = self.request.POST.get('fromAccount', '')
                 if from_account:
-                    accounts = self._get_managed_accounts()
-                    if from_account in accounts:
+                    if not self._may_use(from_account):
+                        # Not sent from another mailbox in its place.
+                        raise NotThisSessionsMailbox()
+                    if not self.request.session.get('webmail_standalone'):
                         self.request.session['webmail_email'] = from_account
 
             email_addr = self._get_email()
@@ -883,7 +983,8 @@ class WebmailManager:
 
     def apiProxyImage(self):
         """Proxy external images to prevent tracking and mixed content."""
-        if not self._get_email():
+        # Any webmail session may ask; no mailbox is read for an image.
+        if not self.request.session.get('webmail_email'):
             return self._error('Not logged in.')
 
         url_b64 = self.request.GET.get('url', '') or self.request.POST.get('url', '')

@@ -22,7 +22,7 @@ import shlex
 from plogical.processUtilities import ProcessUtilities
 from plogical.legacyWebmail import legacy_data_permission_commands
 import os
-import bcrypt
+from mailServer import mailboxPassword
 import getpass
 import smtplib
 import threading as multi
@@ -129,15 +129,13 @@ class mailUtilities:
 
             if os.path.exists(CentOSPath):
                 if restore == None:
-                    password = bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt())
-                    password = '{CRYPT}%s' % (password.decode())
+                    password = mailboxPassword.stored_form(password)
                 emailAcct = EUsers(emailOwner=emailDomain, email=finalEmailUsername, password=password)
                 emailAcct.mail = 'maildir:/home/vmail/%s/%s/Maildir' % (domain, userName)
                 emailAcct.save()
             else:
                 if restore == None:
-                    password = bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt())
-                    password = '{CRYPT}%s' % (password.decode())
+                    password = mailboxPassword.stored_form(password)
                 emailAcct = EUsers(emailOwner=emailDomain, email=finalEmailUsername, password=password)
                 emailAcct.mail = 'maildir:/home/vmail/%s/%s/Maildir' % (domain, userName)
                 emailAcct.save()
@@ -221,10 +219,7 @@ class mailUtilities:
         try:
             changePass = EUsers.objects.get(email=email)
             if encrypt == None:
-                # Always use bcrypt hashing regardless of OS
-                password = bcrypt.hashpw(newPassword.encode('utf-8'), bcrypt.gensalt())
-                password = '{CRYPT}%s' % (password.decode())
-                changePass.password = password
+                changePass.password = mailboxPassword.stored_form(newPassword)
             else:
                 changePass.password = newPassword
             changePass.save()

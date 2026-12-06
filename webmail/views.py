@@ -4,6 +4,7 @@ from django.http import HttpResponse
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST
 from loginSystem.views import loadLoginPage
+from . import password_change
 from .webmailManager import WebmailManager
 
 
@@ -41,6 +42,18 @@ def apiLogout(request):
         return wm.apiLogout()
     except Exception as e:
         return _error_response(e)
+
+
+@require_POST
+def apiChangePassword(request):
+    try:
+        wm = WebmailManager(request)
+        return wm.apiChangePassword()
+    except Exception:
+        # A fixed sentence: this request carries passwords, so no detail of a
+        # failure is echoed back.
+        data = {'status': 0, 'code': 'failed', 'error_message': password_change.MESSAGES['failed']}
+        return HttpResponse(json.dumps(data), content_type='application/json')
 
 
 def apiSSO(request):

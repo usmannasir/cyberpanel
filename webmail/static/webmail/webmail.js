@@ -54,7 +54,9 @@ app.directive('wmAutocomplete', ['$http', function($http) {
 
                 clearTimeout(debounce);
                 debounce = setTimeout(function() {
-                    $http.post('/webmail/api/searchContacts', {query: query}, {
+                    $http.post('/webmail/api/searchContacts', {
+                        query: query, fromAccount: scope.currentEmail || ''
+                    }, {
                         headers: {'X-CSRFToken': getCookie('csrftoken')}
                     }).then(function(resp) {
                         if (resp.data.status === 1 && resp.data.contacts.length > 0) {
@@ -261,12 +263,76 @@ app.controller('webmailCtrl', ['$scope', '$http', '$sce', '$timeout', '$interval
         if ($scope.currentEmail && !payload.fromAccount) {
             payload.fromAccount = $scope.currentEmail;
         }
+        var sentUnder = signInKeys;
         $http.post(url, payload, config).then(function(resp) {
+            if (mailboxSignInEnded(resp.data, sentUnder)) return;
             if (callback) callback(resp.data);
         }, function(err) {
             console.error('API error:', url, err);
             if (errback) errback(err);
         });
+    }
+
+    // A mailbox sign-in that has ended (its password was changed in another
+    // browser or in the panel, or it ran out) is answered by the panel's
+    // session check instead of webmail.  So is a page whose mailbox is not
+    // the one this browser is signed in to now.  The page then goes to the
+    // sign-in page rather than stay open on a mailbox it can no longer read.
+    //
+    // Not for a call that was on its way while this page changed its own
+    // password: the change gives the browser a new key, a call sent before
+    // that arrived carries the old one and is answered the same way, and the
+    // sign-in goes on.  signInKeys counts the answers to this page's own
+    // password changes, so such a call is known by the count it was sent under.
+    //
+    // Not while a message is being written either: leaving would lose it.
+    // The page stays and says that the sign-in has ended; signing in again in
+    // another tab brings the sign-in back for this page too.
+    var signInKeys = 0;
+    var leaving = false;
+
+    function refusedForSignIn(data) {
+        return !!data && data.error_message === 'This request need session.';
+    }
+
+    function mailboxSignInEnded(data, sentUnder) {
+        if (!refusedForSignIn(data)) {
+            if ($scope.signInEnded && data && data.status === 1) $scope.signInEnded = false;
+            return false;
+        }
+        if (!$scope.mailboxSignIn) return panelLoginEnded();
+        if ($scope.passwordBusy || sentUnder !== signInKeys) return false;
+        if ($scope.viewMode === 'compose') {
+            $scope.signInEnded = true;
+            return false;
+        }
+        leaving = true;
+        window.location.href = '/webmail/login';
+        return true;
+    }
+
+    // The panel's own webmail page gets the same answer when its panel login
+    // has run out, and while a mailbox sign-in made in the same browser has
+    // ended.  Loading the page again settles both: it goes to the panel's
+    // sign-in page, or opens the panel's webmail again.  Once a minute at
+    // most.  While a message is being written the page stays and says so.
+    function panelLoginEnded() {
+        if (leaving) return false;
+        if ($scope.viewMode === 'compose') {
+            $scope.signInEnded = true;
+            return false;
+        }
+        try {
+            var kept = window.sessionStorage;
+            var last = parseInt(kept.getItem('webmailLoadedAgain') || '0', 10);
+            if (Date.now() - last < 60000) return false;
+            kept.setItem('webmailLoadedAgain', String(Date.now()));
+        } catch (e) {
+            return false;
+        }
+        leaving = true;
+        window.location.reload();
+        return true;
     }
 
     function notify(msg, type) {
@@ -681,6 +747,7 @@ app.controller('webmailCtrl', ['$scope', '$http', '$sce', '$timeout', '$interval
             fd.append('attachment_' + i, $scope.compose.files[i]);
         }
 
+        var sentUnder = signInKeys;
         $http.post('/webmail/api/sendMessage', fd, {
             headers: {
                 'X-CSRFToken': getCookie('csrftoken'),
@@ -689,10 +756,13 @@ app.controller('webmailCtrl', ['$scope', '$http', '$sce', '$timeout', '$interval
             transformRequest: angular.identity
         }).then(function(resp) {
             $scope.sending = false;
+            if (mailboxSignInEnded(resp.data, sentUnder)) return;
             if (resp.data.status === 1) {
                 notify('Message sent from ' + (resp.data.sentFrom || 'unknown'));
                 $scope.viewMode = 'list';
                 $scope.loadMessages();
+            } else if (refusedForSignIn(resp.data) && $scope.signInEnded) {
+                // The notice above the message says it in words.
             } else {
                 notify(resp.data.error_message, 'error');
             }
@@ -871,7 +941,8 @@ app.controller('webmailCtrl', ['$scope', '$http', '$sce', '$timeout', '$interval
         form.method = 'POST';
         form.action = '/webmail/api/getAttachment';
         form.target = '_blank';
-        var fields = {folder: $scope.currentFolder, uid: $scope.openMsg.uid, partId: att.part_id};
+        var fields = {folder: $scope.currentFolder, uid: $scope.openMsg.uid, partId: att.part_id,
+                      fromAccount: $scope.currentEmail || ''};
         fields['csrfmiddlewaretoken'] = getCookie('csrftoken');
         for (var key in fields) {
             var input = document.createElement('input');
@@ -890,6 +961,7 @@ app.controller('webmailCtrl', ['$scope', '$http', '$sce', '$timeout', '$interval
         stopDraftAutoSave();
         $scope.viewMode = mode;
         $scope.openMsg = null;
+        resetPasswordForm();
         if (mode === 'contacts') $scope.loadContacts();
         if (mode === 'rules') $scope.loadRules();
         if (mode === 'settings') $scope.loadSettings();
@@ -1060,6 +1132,51 @@ app.controller('webmailCtrl', ['$scope', '$http', '$sce', '$timeout', '$interval
             } else {
                 notify(data.error_message, 'error');
             }
+        });
+    };
+
+    // ── Password ─────────────────────────────────────────────
+    // The mailbox user's own password.  The server takes the mailbox from the
+    // session; the name sent along only says which mailbox this page shows, so
+    // that a page left open from another sign-in changes nothing.  The outcome
+    // is a code and the page shows its own (translated) sentence for it.
+    function resetPasswordForm() {
+        $scope.passwordForm = {current: '', next: '', confirm: ''};
+        $scope.passwordResult = '';
+        $scope.passwordBusy = false;
+    }
+    resetPasswordForm();
+
+    $scope.changePassword = function() {
+        var form = $scope.passwordForm;
+        if ($scope.passwordBusy) return;
+        if (!form.current || !form.next || !form.confirm) {
+            $scope.passwordResult = 'missing';
+            return;
+        }
+        if (form.next !== form.confirm) {
+            $scope.passwordResult = 'mismatch';
+            return;
+        }
+        $scope.passwordBusy = true;
+        $scope.passwordResult = '';
+        $http.post('/webmail/api/changePassword', {
+            fromAccount: $scope.currentEmail || '',
+            currentPassword: form.current,
+            newPassword: form.next,
+            confirmPassword: form.confirm
+        }, {headers: {'X-CSRFToken': getCookie('csrftoken')}}).then(function(resp) {
+            var code = resp.data && resp.data.code;
+            signInKeys += 1;
+            resetPasswordForm();
+            // An answer without a code comes from the session check, not from
+            // the password change: this sign-in has ended.
+            $scope.passwordResult = code || 'signin';
+        }, function(err) {
+            // The answer was lost; the password may have been changed all the same.
+            signInKeys += 1;
+            resetPasswordForm();
+            $scope.passwordResult = err && err.status === 403 ? 'reload' : 'failed';
         });
     };
 

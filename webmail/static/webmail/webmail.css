@@ -812,6 +812,62 @@
     padding: 8px 20px;
 }
 
+/* Change password (Settings, mailbox sign-in only) */
+.wm-password-header {
+    margin-top: 32px;
+    padding-top: 24px;
+    border-top: 1px solid var(--border-color);
+}
+
+.wm-password-intro,
+.wm-field-hint {
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.wm-password-intro {
+    margin: 0 0 16px;
+}
+
+.wm-field-hint {
+    display: block;
+    margin-top: 4px;
+}
+
+.wm-password-result {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    font-size: 14px;
+    color: var(--text-primary);
+}
+
+.wm-password-ok {
+    border-color: rgba(22, 163, 74, 0.55);
+    background: rgba(22, 163, 74, 0.12);
+}
+
+.wm-password-error {
+    border-color: rgba(220, 38, 38, 0.55);
+    background: rgba(220, 38, 38, 0.10);
+}
+
+/* Shown while a message is being written and the mailbox sign-in has ended */
+.wm-signin-ended {
+    flex-shrink: 0;
+    padding: 10px 16px;
+    border-bottom: 1px solid rgba(220, 38, 38, 0.55);
+    background: rgba(220, 38, 38, 0.10);
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.wm-signin-ended a {
+    font-weight: 600;
+    text-decoration: underline;
+}
+
 /* Autocomplete Dropdown */
 .wm-autocomplete-dropdown {
     position: absolute;

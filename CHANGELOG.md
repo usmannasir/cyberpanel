@@ -62,6 +62,50 @@ changing anything and leave one copy of each Python package in the panel.
   the systems that move to Django 5.2 need MariaDB 10.5 or MySQL 8.0.11 or
   later. Take a snapshot first, as for any upgrade.
 
+### Added later in build 22 (2026-12-06)
+- Webmail: a mailbox user can change their own password. After signing in at
+  `/webmail/login` with the mailbox's address and password, Settings has a
+  "Change password" form: the current password, and the new one twice.
+  - Only the mailbox that signed in can be changed. The current password is
+    checked against the stored one on every attempt; five wrong attempts
+    lock the form for that mailbox for 15 minutes. Each wrong attempt is
+    written to the panel's log with the mailbox's address, never a password.
+  - The new password needs at least 8 characters, 72 at most, from the
+    English keyboard (letters, digits, spaces, symbols): the characters every
+    mail app can sign in with.
+  - The browser that made the change stays signed in. Every other browser
+    that signed in to webmail with the mailbox's password is signed out, also
+    when the password is changed in the panel (Email > Change Password) or
+    with `cyberpanel changeEmailPassword`; a webmail page still open there
+    goes to the sign-in page, unless a message is being written on it: that
+    page stays, says that the sign-in has ended, and works again once the
+    mailbox is signed in to in another tab. Mail apps on phones and computers
+    need the new password.
+  - A panel user who opens a mailbox from the panel does not get the form
+    (the panel's own Email > Change Password page is for that) and is not
+    signed out by a change.
+  - A browser signed in to webmail with a mailbox's password works with that
+    mailbox only, also when the same browser is signed in to the panel.
+  - A webmail page shows one mailbox and says so with every call. A call
+    for a mailbox the browser is not signed in to now (a page left open from
+    an earlier sign-in), or one the panel user does not manage, is refused
+    and the page asks for the sign-in. It was answered from, saved to and
+    sent as the mailbox signed in or picked at that moment.
+  - A panel user's webmail no longer goes on with the mailbox another panel
+    user of the same browser had open before, or with one that is no longer
+    theirs: the first call for it is refused and the page opens on a mailbox
+    of their own.
+  - After this upgrade, mailbox users who were signed in to webmail are asked
+    to sign in once more.
+- The stored form of a mailbox password now comes from one function
+  (`mailServer/mailboxPassword.py`) for creating a mailbox, the panel's
+  Change Password page, the command line and webmail. The form itself is
+  unchanged (`{CRYPT}` with bcrypt).
+- New tests: `mailServer/test_mailbox_password.py` (15),
+  `webmail/test_password_change.py` (121), `webmail/test_password_change_ui.js` (31).
+- The Roundcube add-on has no password change; use the built-in webmail or
+  the panel.
+
 ### Fixed later in build 22 (2026-12-06)
 - An upgrade no longer stops with exit code 78 and "Custom OLS overlay
   aborted: An unmanaged OLS process is also running" on a server where

@@ -45,7 +45,7 @@ from plogical.premiumEntitlements import premium_entitlement_required
 from plogical.legacyWebmail import legacy_data_permission_commands
 from plogical.dkimPublicKey import parse_dkim_public_key
 from plogical import patternForwardingMap
-import bcrypt
+from mailServer import mailboxPassword
 import threading as multi
 import argparse
 
@@ -638,17 +638,7 @@ class MailServerManager(multi.Thread):
                 else:
                     return ACLManager.loadErrorJson()
 
-            CentOSPath = '/etc/redhat-release'
-            if os.path.exists(CentOSPath):
-                password = bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt())
-                password = '{CRYPT}%s' % (password.decode())
-                emailDB.password = password
-            else:
-                password = bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt())
-                password = '{CRYPT}%s' % (password.decode())
-                emailDB.password = password
-
-            emailDB.save()
+            mailboxPassword.store(emailDB, password)
 
 
             data_ret = {'status': 1, 'passChangeStatus': 1, 'error_message': "None"}

@@ -13,6 +13,7 @@ urlpatterns = [
     # Auth
     re_path(r'^api/login$', views.apiLogin, name='wmApiLogin'),
     re_path(r'^api/logout$', views.apiLogout, name='wmApiLogout'),
+    re_path(r'^api/changePassword$', views.apiChangePassword, name='wmApiChangePassword'),
     re_path(r'^api/sso$', views.apiSSO, name='wmApiSSO'),
     re_path(r'^api/listAccounts$', views.apiListAccounts, name='wmApiListAccounts'),
     re_path(r'^api/switchAccount$', views.apiSwitchAccount, name='wmApiSwitchAccount'),
