@@ -18,9 +18,29 @@ CSF_UPGRADE_MESSAGE = (
     'wget -O - https://raw.githubusercontent.com/usmannasir/cyberpanel/stable/preUpgrade.sh) --preserve-csf'
 )
 CSF_PRESERVATION_VERSION = 1
+# What LFD adds and removes by itself while it runs. A server on the internet
+# gets such a block every few minutes (ten failed SSH sign-ins are enough) and
+# drops it again when it expires, so these entries are LFD's working state and
+# not a change an upgrade made: the addresses in CSF's deny chains, the members
+# of its deny sets, and its own lines in csf.deny. Everything else is compared
+# as before: the chains themselves, every other rule, the policies, the sets'
+# definitions, the configuration and the rest of csf.deny. (When an entry
+# leaves csf.deny CSF writes the file again without the blanks at the ends of
+# its lines, so those blanks are not compared either.)
+DENY_LIST = '/etc/csf/csf.deny'
+LFD_DENY_LINE = b'# lfd: '
+LFD_DENY_RULE = re.compile(r'-A DENY(?:IN|OUT) -[sd] \S+ ')
+LFD_DENY_MEMBER = re.compile(r'add chain_(?:6_)?DENY ')
+NFT_CHAIN = re.compile(r'\s*chain (\S+) \{')
+NFT_DENY_RULE = re.compile(r'\s*(?:[io]ifname != "lo" )?ip6? [sd]addr \S+ ')
 STATE_ENV = 'CYBERPANEL_CSF_STATE'
 ROOTS = ('/etc/csf', '/usr/local/csf', '/usr/sbin/csf', '/usr/sbin/lfd')
 PLUGIN = '/usr/local/CyberCP/configservercsf'
+# The panel's list entry for the plugin: an empty file that "Install CSF" makes
+# as root. The panel then gives its whole home folder to the cyberpanel user
+# (mailUtilities.checkHome: once an hour from cron and on many panel pages), so
+# who owns this file says nothing about CSF. That it is there, as a regular
+# file with the same mode and content, is still compared.
 REGISTRY = '/home/cyberpanel/plugins/configservercsf'
 # CyberPanel's own "Install CSF" (plogical/csf.py) points the CSF web interface
 # at the panel's certificate with these two links. The panel owns the files they
@@ -63,11 +83,16 @@ def _tree(paths):
     def record(path):
         info = os.lstat(path)
         metadata = {'mode': stat.S_IMODE(info.st_mode), 'uid': info.st_uid, 'gid': info.st_gid}
+        if path == REGISTRY:
+            del metadata['uid'], metadata['gid']
         if os.path.islink(path):
             metadata['link'] = os.readlink(path)
         elif os.path.isfile(path):
             with open(path, 'rb') as source:
-                metadata['sha256'] = hashlib.sha256(source.read()).hexdigest()
+                content = source.read()
+            if path == DENY_LIST:
+                content = b'\n'.join(line.rstrip() for line in content.splitlines() if LFD_DENY_LINE not in line)
+            metadata['sha256'] = hashlib.sha256(content).hexdigest()
         elif os.path.isdir(path):
             metadata['directory'] = True
         result[path] = metadata
@@ -124,8 +149,19 @@ def _normalized_rules(text):
     # nft's expiration countdown changes while configured timeout policy does not.
     text = re.sub(r'\bexpires [0-9]+(?:[smhd]+[0-9]*)*', 'expires 0', text)
     lines = []
+    chain = None  # the chain of an nft listing that the line belongs to
     for line in text.splitlines():
         if line.startswith('#'):
+            continue
+        # LFD's own blocks, in each of the three listings (see LFD_DENY_RULE above).
+        if LFD_DENY_RULE.match(line) or LFD_DENY_MEMBER.match(line):
+            continue
+        opened = NFT_CHAIN.match(line)
+        if opened:
+            chain = opened.group(1)
+        elif line.strip() == '}':
+            chain = None
+        elif chain in ('DENYIN', 'DENYOUT') and NFT_DENY_RULE.match(line):
             continue
         # ipset emits remaining member lifetimes on add lines. Keep the create
         # line's default timeout so a real policy change remains detectable.
