@@ -11,17 +11,33 @@ from webmail import mailbox_secret
 from webmail.webmailManager import WebmailManager
 
 
+# What the mailbox's row holds as its password.
+STORED = '{CRYPT}$2b$12$' + 'x' * 53
+
+
+def mailbox_row(test):
+    """Stand in for the mailbox's row in the panel database: these tests have
+    none, and a session is not let through while the row cannot be read."""
+    patcher = mock.patch(
+        'webmail.mailbox_secret._read_stored',
+        side_effect=lambda email: STORED if email == 'user@example.com' else None)
+    patcher.start()
+    test.addCleanup(patcher.stop)
+
+
 def sign_in(request, password='secret'):
     """Give request the standalone session a successful login creates."""
     request.session['webmail_standalone'] = True
     request.session['webmail_email'] = 'user@example.com'
     mailbox_secret.store(request, HttpResponse(), password)
+    mailbox_secret.remember_stored(request, STORED)
     return request
 
 
 class StandaloneWebmailMiddlewareTests(SimpleTestCase):
 
     def setUp(self):
+        mailbox_row(self)
         self.factory = RequestFactory()
         self.middleware = secMiddleware(lambda request: HttpResponse('allowed'))
 
@@ -70,6 +86,17 @@ class StandaloneWebmailMiddlewareTests(SimpleTestCase):
 
         self.assertEqual(200, response.status_code)
         self.assertEqual(b'allowed', response.content)
+
+    def test_session_is_rejected_while_the_mailbox_cannot_be_read(self):
+        request = sign_in(self.request('/webmail/api/listFolders', body={'folder': 'INBOX'}))
+
+        with mock.patch('webmail.mailbox_secret._read_stored',
+                        side_effect=RuntimeError('database gone')):
+            response = self.middleware(request)
+
+        self.assertEqual('This request need session.',
+                         json.loads(response.content)['error_message'])
+        self.assertEqual(b'allowed', self.middleware(request).content)
 
     def test_session_without_the_browser_key_is_rejected(self):
         request = sign_in(self.request('/webmail/api/listFolders', body={'folder': 'INBOX'}))
@@ -188,6 +215,7 @@ class StandaloneWebmailRouteIntegrationTests(SimpleTestCase):
 class StandaloneWebmailManagerTests(SimpleTestCase):
 
     def setUp(self):
+        mailbox_row(self)
         self.factory = RequestFactory()
         from django.core.cache import cache
         cache.clear()
@@ -265,8 +293,9 @@ class StandaloneWebmailManagerTests(SimpleTestCase):
         request = self.request(session={'userID': 1, 'webmail_email': 'user@example.com'})
         manager = WebmailManager(request)
 
-        manager._get_imap()
-        manager._get_sieve()
+        with mock.patch.object(manager, '_get_managed_accounts', return_value=['user@example.com']):
+            manager._get_imap()
+            manager._get_sieve()
 
         for client in (imap_client, sieve_client):
             client.assert_called_once_with('user@example.com', '',

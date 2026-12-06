@@ -10,11 +10,19 @@ alone gives no mailbox password.
 Releases up to 3.0.21 kept the password itself in the session under
 LEGACY_SESSION_KEY; scrub_stored_passwords() removes it from every stored
 session (it runs after each "manage.py migrate", which every upgrade runs).
+
+A session also remembers which stored password it signed in with (a keyed
+digest of the stored hash, under STORED_KEY).  Once the mailbox's password is
+changed anywhere (webmail, the panel, the command line) the digest no longer
+matches and every session that signed in before the change has ended.  So has
+a session of a mailbox that carries no digest: it signed in before 3.0.22
+remembered one, and signs in once more.
 """
 
 from cryptography.fernet import Fernet, InvalidToken
 
 SESSION_KEY = 'webmail_secret'
+STORED_KEY = 'webmail_stored_password'
 LEGACY_SESSION_KEY = 'webmail_password'
 COOKIE_NAME = 'cyberpanel_webmail_key'
 COOKIE_PATH = '/webmail'
@@ -54,8 +62,97 @@ def password(request):
         return ''
 
 
+def _read_stored(email):
+    """The mailbox's stored password hash, None when there is no such mailbox;
+    raises when the panel database cannot be read."""
+    from mailServer.models import EUsers
+    return EUsers.objects.filter(email=email).values_list('password', flat=True).first()
+
+
+def stored_password(email):
+    """The mailbox's stored password hash; None when there is no such mailbox
+    or it cannot be read."""
+    try:
+        return _read_stored(email)
+    except Exception:
+        return None
+
+
+def mailbox_address(typed):
+    """The address of the mailbox a sign-in name belongs to, as the panel
+    stores it (Dovecot reads the name in lower case); the name itself when it
+    is no mailbox's address."""
+    try:
+        from mailServer.models import EUsers
+        for name in (typed, typed.lower()):
+            found = EUsers.objects.filter(email=name).values_list('email', flat=True).first()
+            if found:
+                return found
+    except Exception:
+        pass
+    return typed
+
+
+def same_mailbox(named, address):
+    """Whether the mailbox a page names is this address (Dovecot reads a
+    sign-in name in lower case)."""
+    return (isinstance(named, str) and isinstance(address, str)
+            and named.lower() == address.lower())
+
+
+def _digest(stored):
+    from django.utils.crypto import salted_hmac
+    return salted_hmac('cyberpanel.webmail.stored-mailbox-password', stored).hexdigest()
+
+
+def remember_stored(request, stored):
+    """Tie this session to the stored password it was opened with."""
+    if stored:
+        request.session[STORED_KEY] = _digest(stored)
+    else:
+        request.session.pop(STORED_KEY, None)
+
+
+def tied(request):
+    """True when this session signed in with the password its mailbox has now."""
+    remembered = request.session.get(STORED_KEY)
+    if not remembered:
+        return False
+    stored = stored_password(request.session.get('webmail_email'))
+    if not stored:
+        return False
+    from django.utils.crypto import constant_time_compare
+    return constant_time_compare(str(remembered), _digest(stored))
+
+
+def still_current(request):
+    """False once the mailbox's password was changed after this sign-in, the
+    mailbox was removed, or the session was pointed at another mailbox.
+
+    A session without a digest is current only when its sign-in name is no
+    mailbox's address (nothing to compare with, as before 3.0.22): a mailbox's
+    session without one is from an older release and signs in again.
+    """
+    if request.session.get(STORED_KEY):
+        return tied(request)
+    try:
+        return _read_stored(request.session.get('webmail_email')) is None
+    except Exception:
+        # Whether it is a mailbox's session cannot be told now: not let through.
+        return False
+
+
+def end_sign_in(request):
+    """Take the mailbox sign-in out of this session; a panel login in the same
+    session stays."""
+    for key in ('webmail_standalone', 'webmail_email', SESSION_KEY, STORED_KEY,
+                LEGACY_SESSION_KEY):
+        request.session.pop(key, None)
+
+
 def forget(request, response):
     request.session.pop(SESSION_KEY, None)
+    request.session.pop(STORED_KEY, None)
     request.session.pop(LEGACY_SESSION_KEY, None)
     response.delete_cookie(COOKIE_NAME, path=COOKIE_PATH)
     return response

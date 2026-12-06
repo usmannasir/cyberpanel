@@ -43,6 +43,7 @@ class secMiddleware:
             request.session.get('webmail_standalone')
             and request.session.get('webmail_email')
             and mailbox_secret.present(request)
+            and mailbox_secret.still_current(request)
         )
 
     get_client_ip = staticmethod(get_client_ip)
@@ -94,6 +95,27 @@ class secMiddleware:
             pathActual.startswith('/webmail/')
             and self._has_standalone_webmail_session(request)
         )
+        # A mailbox sign-in that has ended: its password was changed, the
+        # mailbox is gone, or it ran out.  It opens nothing, and its browser is
+        # sent to the webmail sign-in page.
+        endedMailboxSignIn = (
+            pathActual.startswith('/webmail/') and not publicWebmailRequest
+            and not standaloneWebmailRequest
+            and bool(request.session.get('webmail_standalone'))
+        )
+        if (endedMailboxSignIn and 'userID' in request.session
+                and not pathActual.startswith('/webmail/api/')):
+            # The browser is signed in to the panel too, and opens a page.  The
+            # ended sign-in is taken out of the session, so that what goes on
+            # is the panel login alone: it reads the mailboxes its user manages
+            # and nothing else.  A webmail call (/webmail/api/) is refused
+            # below instead, panel login or not, and nothing is written for
+            # it: a call that only looked ended (it arrived while this
+            # browser's own password change was being stored, or without the
+            # key cookie) must not cost the browser its mailbox sign-in.
+            from webmail import mailbox_secret
+            mailbox_secret.end_sign_in(request)
+            endedMailboxSignIn = False
 
         if serverLogin or pathActual == "/backup/localInitiate" or  pathActual == '/' or pathActual == '/verifyLogin' or pathActual == '/logout' or pathActual.startswith('/api')\
                 or publicWebmailRequest or standaloneWebmailRequest or roundcubeRequest\
@@ -103,7 +125,10 @@ class secMiddleware:
             # Session check logging removed
             try:
                 val = request.session['userID']
+                signedIn = not endedMailboxSignIn
             except:
+                signedIn = False
+            if not signedIn:
                 if bool(request.body):
                     final_dic = {
                         'error_message': "This request need session.",
@@ -112,7 +137,7 @@ class secMiddleware:
                     return HttpResponse(final_json)
                 else:
                     from django.shortcuts import redirect
-                    if pathActual.startswith('/webmail/') and request.session.get('webmail_standalone'):
+                    if endedMailboxSignIn:
                         # A mailbox sign-in that ended (or one from before the
                         # password was kept encrypted) signs in to webmail again.
                         return redirect('/webmail/login')

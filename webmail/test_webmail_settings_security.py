@@ -7,7 +7,18 @@ from django.test import SimpleTestCase
 from webmail.webmailManager import WebmailManager
 
 
+def manages(test, *addresses):
+    """The panel login of this test manages these mailboxes."""
+    patcher = mock.patch.object(WebmailManager, '_get_managed_accounts',
+                                return_value=list(addresses))
+    patcher.start()
+    test.addCleanup(patcher.stop)
+
+
 class WebmailSettingsSecurityTests(SimpleTestCase):
+
+    def setUp(self):
+        manages(self, 'user@example.com')
 
     def test_saved_signature_is_sanitized_in_storage_and_response(self):
         settings = SimpleNamespace(
@@ -101,6 +112,9 @@ PNG = b'\x89PNG\r\n\x1a\n' + b'\x00' * 16
 class WebmailServedContentTests(SimpleTestCase):
     """Bytes from a sender are served from the panel's address."""
 
+    def setUp(self):
+        manages(self, 'user@example.com')
+
     def request(self, **values):
         values.setdefault('body', b'{}')
         values.setdefault('POST', {})
@@ -151,6 +165,9 @@ class WebmailServedContentTests(SimpleTestCase):
 
 
 class WebmailRuleSaveTests(SimpleTestCase):
+
+    def setUp(self):
+        manages(self, 'user@example.com')
 
     def manager(self, body):
         return WebmailManager(SimpleNamespace(
