@@ -79,6 +79,32 @@ changing anything and leave one copy of each Python package in the panel.
   running server nor to an earlier generation of it, the refusal now names
   them (PID, parent, command line, control group), the running main process
   and the command that ends them, instead of the bare sentence.
+- Upgrading a server that runs CSF and keeping CSF (`--preserve-csf`) now
+  works for a CSF that was installed with the panel's own "Install CSF":
+  - `--preserve-csf` added at the end of the ordinary one-line upgrade
+    command is handed on to the upgrader. It was dropped, so the upgrade
+    stopped with the same "CSF files were detected" notice that asks for the
+    option. The notice now gives the whole command.
+  - The two links that "Install CSF" makes from CSF's web interface to the
+    panel's certificate (`/etc/csf/ui/server.crt` and `server.key`) are
+    accepted. They stopped every such upgrade at once with "CSF link target
+    is outside the recovery snapshot".
+  - Blocks that LFD adds or drops by itself during the upgrade (an address
+    blocked after failed sign-ins, its own lines in `csf.deny`) no longer
+    stop it with "Firewall policy changed during the upgrade". Every other
+    rule, chain, policy, set definition and CSF file is compared as before,
+    and so is every `csf.deny` entry that LFD did not write.
+  - The panel's hourly job giving the plugin's list entry
+    (`/home/cyberpanel/plugins/configservercsf`) to the `cyberpanel` user no
+    longer stops it with "CSF configuration or executable files changed".
+  - On Ubuntu, a ufw that CyberPanel's installer removed no longer stops it
+    with "CSF preservation does not support an active competing firewall:
+    ufw.service". The unit of a removed or switched-off ufw reads "active"
+    until the server is next restarted; ufw now counts only when it is
+    installed and switched on.
+  Reproduced and checked with CSF 15.10 installed from the panel: on
+  AlmaLinux 8 upgrading from 3.0.7, and on Ubuntu 22.04. See
+  `docs/CSF_PRESERVATION.md`.
 
 ## v3.0.21 (build 21) — 2026-11-25
 
