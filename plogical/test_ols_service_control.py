@@ -766,14 +766,70 @@ class PreviousGenerationTests(unittest.TestCase):
         self.assertEqual(self.killed, [101])
         self.assertTrue((self.proc / '100').exists())
 
-    def test_an_ols_started_outside_a_service_is_never_treated_as_a_generation(self):
-        session = 'user.slice/user-0.slice/session-7.scope'
+    def outside_a_service(self, group='user.slice/user-0.slice/session-7.scope'):
+        """Both generations where `lswsctrl start` from a login session leaves OpenLiteSpeed."""
         for pid, parent, ticks in ((200, 1, '500'), (201, 200, '501'), (202, 200, '502'), (100, 1, '300'), (101, 100, '301')):
             self.remove(pid)
-            self.process(pid, parent, ticks, group=session)
+            self.process(pid, parent, ticks, group=group)
+
+    def test_an_ols_started_outside_a_service_leaves_its_earlier_generation_in_the_same_session(self):
+        # A graceful restart forks the new main from the old one: both sit in the session that started the first.
+        self.outside_a_service()
+        with self.assertRaises(control.OLSPreviousGeneration) as raised:
+            self.service._native_state()
+        self.assertEqual(raised.exception.generation, {100: '300', 101: '301'})
+
+    def test_outside_a_service_an_earlier_generation_in_another_session_stays_unmanaged(self):
+        self.outside_a_service()
+        for pid, parent, ticks in ((100, 1, '300'), (101, 100, '301')):
+            self.remove(pid)
+            self.process(pid, parent, ticks, group='user.slice/user-0.slice/session-9.scope')
         with self.assertRaisesRegex(RuntimeError, 'unmanaged OLS process') as raised:
             self.service._native_state()
         self.assertNotIsInstance(raised.exception, control.OLSPreviousGeneration)
+
+    def test_beside_a_master_that_another_service_owns_nothing_is_a_generation(self):
+        self.outside_a_service(group='other.service')
+        with self.assertRaisesRegex(RuntimeError, 'unmanaged OLS process') as raised:
+            self.service._native_state()
+        self.assertNotIsInstance(raised.exception, control.OLSPreviousGeneration)
+
+    def test_the_refusal_names_what_was_found_and_the_next_step(self):
+        self.remove(100)
+        self.process(100, 77, '300', cmdline=b'openlitespeed\x00-d\x00')
+        with self.assertRaises(RuntimeError) as raised:
+            self.service._native_state()
+        self.assertEqual(
+            'An unmanaged OLS process is also running: '
+            'PID 100 (parent 77, openlitespeed -d, /system.slice/lshttpd.service); '
+            'PID 101 (parent 100, openlitespeed (lshttpd - #03), /system.slice/lshttpd.service). '
+            'The running server is main PID 200 (/system.slice/lshttpd.service). If these are left over from an '
+            'earlier restart of OpenLiteSpeed, end them (kill -9 100 101) and run the upgrade again',
+            str(raised.exception))
+
+    def test_the_refusal_stays_short_when_many_processes_are_found(self):
+        self.remove(100)
+        self.process(100, 77, '300')
+        for last, more, command in ((123, 20, 'end them (kill -9 100 101 102 '), (139, 36, 'end them and run')):
+            for pid in range(102, last + 1):
+                if not (self.proc / str(pid)).exists():
+                    self.process(pid, 100, '3%d' % pid, cmdline=b'openlitespeed (lshttpd - #%d)\x00' % pid,
+                                 group='lshttpd.service/' + 'x' * 200)
+            with self.assertRaises(RuntimeError) as raised:
+                self.service._native_state()
+            message = str(raised.exception)
+            self.assertLess(len(message), 900)
+            self.assertIn('; and %d more. The running server is main PID 200' % more, message)
+            self.assertIn(command, message)
+            self.assertTrue(message.endswith(' and run the upgrade again'))
+
+    def test_a_process_that_vanished_while_it_was_being_described_is_still_named(self):
+        self.remove(100)
+        self.process(100, 77, '300')
+        (self.proc / '100/cmdline').unlink()
+        (self.proc / '100/cgroup').unlink()
+        with self.assertRaisesRegex(RuntimeError, r'PID 100 \(parent 77, exiting, unknown control group\)'):
+            self.service._native_state()
 
     def test_a_different_control_group_under_the_same_unit_is_not_the_same_service(self):
         self.remove(100)
@@ -1393,12 +1449,95 @@ class SupervisedOutsideUnitTests(unittest.TestCase):
                 self.service._native_state()
         self.assertIsNone(self.service.unit)
 
-    def test_an_earlier_generation_beside_it_is_still_an_unmanaged_process(self):
-        # Outside the unit's control group nothing ties an old main to this service: never waited for, never ended.
-        self.process(110, 1, '5')
-        self.process(111, 110, '6')
-        with self.assertRaisesRegex(RuntimeError, 'An unmanaged OLS process is also running'):
+    clock = PreviousGenerationTests.clock
+
+    def restarted_gracefully(self):
+        """`lswsctrl restart` (the panel's cron job runs it after an .htaccess change): the new main 140
+        is forked by 123 in the same session; 123 and its worker still serve one slow download. systemd
+        keeps naming 123 until it exits. As recorded on Ubuntu 22.04 (systemd 249), 6 Dec 2026, where the
+        upgrade refused with "An unmanaged OLS process is also running"."""
+        self.process(140, 1, '44')
+        self.process(141, 140, '45')
+        self.status = 'litespeed is running with PID 140.'
+        self.killed = []
+
+        def kill(pid, number):
+            self.assertEqual(number, control.signal.SIGKILL)
+            self.killed.append(pid)
+            self.remove(pid)
+            if pid == 123 and self.units['lshttpd.service'] == ('active', '123'):
+                self.units['lshttpd.service'] = ('active', '140')  # systemd reads the PID file again
+        self.service.kill = kill
+
+    def test_an_earlier_generation_beside_it_is_recognised(self):
+        self.restarted_gracefully()
+        with self.assertRaises(control.OLSPreviousGeneration) as raised:
             self.service._native_state()
+        self.assertEqual(raised.exception.generation, {123: '11', 124: '22'})
+        self.assertEqual(self.service.unit, 'lshttpd.service')
+        self.assertEqual(self.killed, [])
+
+    def test_the_earlier_generation_is_waited_for_then_ended_and_the_live_one_kept(self):
+        self.restarted_gracefully()
+        now = self.clock()
+        start = now[0]
+        with patch.object(control.watchdog, 'inspect_watchdog', return_value=[]), patch('builtins.print') as said:
+            state = self.service.settled_state()
+        self.assertEqual(state, (140, '44', 'lshttpd.service'))
+        self.assertEqual(sorted(self.killed), [123, 124])
+        self.assertGreaterEqual(now[0] - start, control.OLSService.PREVIOUS_GENERATION_WAIT)
+        self.assertTrue((self.proc / '141').exists())
+        self.assertIn('PIDs 123, 124', said.call_args[0][0])
+        self.assertTrue(self.service.outside_its_unit(state))
+
+    def test_an_earlier_generation_that_finishes_on_its_own_is_never_ended(self):
+        self.restarted_gracefully()
+        now = self.clock()
+        start = now[0]
+
+        def check():
+            if now[0] - start >= 5 and (self.proc / '123').exists():
+                self.remove(124)
+                self.remove(123)
+                self.units['lshttpd.service'] = ('active', '140')
+            return self.service._native_state()
+        self.assertEqual(self.service.settle_previous_generation(check), (140, '44', 'lshttpd.service'))
+        self.assertEqual(self.killed, [])
+
+    def test_beside_an_earlier_generation_a_unit_that_names_neither_main_is_still_refused(self):
+        self.restarted_gracefully()
+        self.units['lshttpd.service'] = ('active', '999')
+        with self.assertRaisesRegex(RuntimeError, 'manager or PID') as raised:
+            self.service._native_state()
+        self.assertNotIsInstance(raised.exception, control.OLSPreviousGeneration)
+
+    def test_beside_a_manual_instance_the_earlier_generation_is_recognised_too(self):
+        self.restarted_gracefully()
+        self.units['lshttpd.service'] = ('inactive', '0')
+        self.clock()
+        with patch.object(control.watchdog, 'inspect_watchdog', return_value=[]), patch('builtins.print'):
+            self.assertEqual(self.service.settled_state(), (140, '44', None))
+        self.assertEqual(sorted(self.killed), [123, 124])
+        self.assertIsNone(self.service.unit)
+
+    def test_what_is_not_an_earlier_generation_of_it_stays_unmanaged_and_is_named(self):
+        other_session = self.SESSION.replace('session-c4.scope', 'session-c9.scope')
+        cases = [('in another session', lambda: self.process(110, 1, '5', cgroup=other_session),
+                  r'PID 110 \(parent 1, openlitespeed \(lshttpd - main\), /user.slice/user-0.slice/session-c9.scope\)'),
+                 ('inside the unit', lambda: self.process(110, 1, '5', cgroup=self.SERVICE),
+                  r'PID 110 \(parent 1, openlitespeed \(lshttpd - main\), /system.slice/lshttpd.service\)'),
+                 ('parent is not init', lambda: self.process(110, 77, '5'), r'PID 110 \(parent 77, '),
+                 ('started after the master', lambda: self.process(110, 1, '99'), r'PID 110 \(parent 1, ')]
+        for name, add, named in cases:
+            with self.subTest(name):
+                self.setUp()
+                add()
+                with self.assertRaisesRegex(RuntimeError, 'An unmanaged OLS process is also running: ' + named) as raised:
+                    self.service._native_state()
+                self.assertNotIsInstance(raised.exception, control.OLSPreviousGeneration)
+                self.assertIn('The running server is main PID 123 (/user.slice/user-0.slice/session-c4.scope). ',
+                              str(raised.exception))
+                self.assertIn('(kill -9 110) and run the upgrade again', str(raised.exception))
 
     def drained(self, master_group, worker_group):
         """Stop a master whose control group is master_group; its known worker is then found in worker_group."""
@@ -1475,9 +1614,9 @@ class SupervisedOutsideUnitTests(unittest.TestCase):
         self.assertFalse(self.service.outside_its_unit(manual))
         self.assertFalse(self.service.outside_its_unit(None))
 
-    def test_while_the_stopped_generation_is_still_there_a_restart_during_the_stop_refuses(self):
-        # The new main is forked by the one being stopped; until that one and its workers have
-        # gone it is a main with an unmanaged process beside it. Nothing has been replaced.
+    def test_while_the_stopped_generation_is_still_there_a_restart_during_the_stop_is_recognised_too(self):
+        # The new main is forked by the one being stopped, which is now its earlier generation:
+        # as inside the unit, the upgrade stops the instance that took over once more (see change()).
         original = self.service._native_state()
         self.service.draining = original
         self.service._draining_processes = {123: '11', 124: '22'}
@@ -1485,8 +1624,9 @@ class SupervisedOutsideUnitTests(unittest.TestCase):
         self.process(140, 123, '44')
         self.status = 'litespeed is running with PID 140.'
         self.units['lshttpd.service'] = ('active', '140')
-        with self.assertRaisesRegex(RuntimeError, 'An unmanaged OLS process is also running'):
+        with self.assertRaises(control.OLSStartedDuringStop) as raised:
             self.service._native_state()
+        self.assertEqual(raised.exception.master, 140)
 
     def test_a_master_started_again_in_that_session_during_the_stop_is_recognised(self):
         # Once the generation that was stopped has gone (see the test above for the moment before).
