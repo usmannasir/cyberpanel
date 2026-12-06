@@ -198,6 +198,54 @@ class PreservationTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'configuration'):
                 csf.verify(str(self.root))
 
+    def firewall_units(self, **active):
+        """systemctl is-active as it answers for the three other firewalls; ufw's files are under the test folder."""
+        def run(command, allowed=(0,)):
+            self.assertEqual(['systemctl', 'is-active'], command[:2])
+            return 'active' if active.get(command[2].split('.')[0]) else 'inactive'
+        self.ufw_conf = self.root / 'ufw.conf'
+        self.ufw_binary = self.root / 'ufw'
+        for mock in (patch.object(csf, '_run', run), patch.object(csf, 'UFW_CONF', str(self.ufw_conf)),
+                     patch.object(csf, 'UFW_BINARY', str(self.ufw_binary)),
+                     patch.object(csf.shutil, 'which', return_value=None)):
+            mock.start()
+            self.addCleanup(mock.stop)
+
+    def test_a_removed_ufw_whose_unit_still_reads_active_is_not_a_competing_firewall(self):
+        # Ubuntu 22.04, 6 Dec 2026: CyberPanel's installer had removed the ufw package; until the next boot
+        # ufw.service stayed "active (exited)", masked, with ENABLED=no left in its configuration.
+        self.firewall_units(ufw=True)
+        self.ufw_conf.write_text('# /etc/ufw/ufw.conf\nENABLED=no\nLOGLEVEL=low\n')
+        self.assertIsNone(csf._competing_firewall())
+        self.ufw_conf.write_text('ENABLED=yes\n')  # what a removed package can leave behind
+        self.assertIsNone(csf._competing_firewall())
+        self.ufw_conf.unlink()
+        self.assertIsNone(csf._competing_firewall())
+
+    def test_an_installed_ufw_that_is_switched_off_is_not_a_competing_firewall(self):
+        self.firewall_units(ufw=True)
+        self.ufw_binary.write_text('')
+        self.ufw_conf.write_text('ENABLED=no\n')
+        self.assertIsNone(csf._competing_firewall())
+
+    def test_a_ufw_that_is_switched_on_is_still_a_competing_firewall(self):
+        self.firewall_units(ufw=True)
+        self.ufw_binary.write_text('')
+        for text in ('ENABLED=yes\n', '# set by ufw\n ENABLED = "yes" \n', 'enabled=YES\n'):
+            self.ufw_conf.write_text(text)
+            with self.subTest(text=text):
+                self.assertEqual('ufw.service', csf._competing_firewall())
+        self.ufw_conf.unlink()  # installed and nothing says it is off
+        self.assertEqual('ufw.service', csf._competing_firewall())
+
+    def test_the_other_firewalls_are_judged_by_their_units_as_before(self):
+        for unit in ('firewalld', 'imunify360'):
+            self.firewall_units(**{unit: True})
+            with self.subTest(unit=unit):
+                self.assertEqual(unit + '.service', csf._competing_firewall())
+        self.firewall_units()
+        self.assertIsNone(csf._competing_firewall())
+
     def test_service_change_is_detected(self):
         self.services['lfd.service'] = 'ActiveState=inactive'
         with self.assertRaisesRegex(RuntimeError, 'service state'):
