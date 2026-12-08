@@ -15,6 +15,7 @@ django-admin makemessages -l it
 django-admin makemessages -l de
 django-admin makemessages -l id
 django-admin makemessages -l bn
+django-admin makemessages -l hu
 
 # Translate the .po files
 
