@@ -100,7 +100,8 @@ chmod 755 lswsgi
 
     def run_shell(self, code, **environment):
         definitions = '\n'.join(self.function(name) for name in (
-            'Run_Upgrade_Command', 'Required_Django_Version', 'Validate_Python_Requirements', 'Release_Requirements_Name',
+            'Run_Upgrade_Command', 'Requirements_Setuptools', 'Required_Django_Version', 'Validate_Python_Requirements',
+            'Release_Requirements_Name',
             'Install_Panel_Runtime_Requirements', 'Install_CyberCP_Runtime_Python_Requirements',
             'Download_Requirement', 'Build_Panel_LSWSGI', 'Repair_Pip_Filelock_Compatibility',
             'Backup_Panel_Runtime', 'Restore_Panel_Runtime'))
@@ -219,7 +220,8 @@ exit 0
         definitions = self.function('Install_Panel_Runtime_Requirements').replace(
             '/usr/local/CyberCP/plogical/panelRuntime.py', str(path))
         others = '\n'.join(self.function(name) for name in (
-            'Run_Upgrade_Command', 'Required_Django_Version', 'Validate_Python_Requirements'))
+            'Run_Upgrade_Command', 'Requirements_Setuptools', 'Required_Django_Version',
+            'Validate_Python_Requirements'))
         env = dict(self.environment)
         env.update({key: str(value) for key, value in environment.items()})
         return subprocess.run(['/bin/bash', '-c', others + '\n' + definitions + '\nInstall_Panel_Runtime_Requirements %s %s'
@@ -579,6 +581,66 @@ Check_System_Runtime() {
                     self.assertEqual('Django==3.1.3\n',cached.read_text())
                 else:
                     self.assertEqual('Django==4.2.14\n',cached.read_text())
+
+    # requirments-old.txt (AlmaLinux 8, Ubuntu 20) pins Google client libraries
+    # that import pkg_resources, which setuptools 81 removed. On a Python 3.9+
+    # panel the bootstrap before the requirements installed setuptools 82 and the
+    # panel then answered 500 (germany, 9 Dec 2026). The bootstrap takes the
+    # file's own setuptools requirement.
+    def setuptools_spec(self, path):
+        result = self.run_shell('Requirements_Setuptools ' + shlex.quote(str(path)))
+        self.assertEqual(0, result.returncode, result.stderr)
+        return result.stdout.strip()
+
+    def test_setuptools_requirement_is_read_from_the_requirements_file(self):
+        for text, expected in (
+                ('Django==3.1.3\nsetuptools<81\n', 'setuptools<81'),
+                ('Django==3.1.3\nsetuptools<81   # pkg_resources\n', 'setuptools<81'),
+                ('Django==3.1.3\n  setuptools >=40, <81\n', 'setuptools >=40, <81'),
+                ('Django==4.2.14\n', 'setuptools'),
+                ('Django==4.2.14\n# setuptools<81\n', 'setuptools'),
+                ('Django==4.2.14\nsetuptools\n', 'setuptools'),
+                ('Django==4.2.14\nsetuptools-scm==8.0\n', 'setuptools'),
+                ('Django==4.2.14\nsetuptools<81; python_version < "3.12"\n', 'setuptools')):
+            with self.subTest(text=text):
+                self.requirements.write_text(text)
+                self.assertEqual(expected, self.setuptools_spec(self.requirements))
+        self.assertEqual('setuptools', self.setuptools_spec(self.root / 'missing.txt'))
+
+    def test_release_requirement_files_state_their_setuptools(self):
+        self.assertEqual('setuptools<81', self.setuptools_spec(ROOT / 'requirments-old.txt'))
+        self.assertEqual('setuptools', self.setuptools_spec(ROOT / 'requirments.txt'))
+
+    def test_panel_bootstrap_keeps_the_requirements_setuptools(self):
+        self.requirements.write_text('Django==3.1.3\ngoogle-api-python-client==1.12.5\nsetuptools<81\n')
+        result = self.install_panel_with_helper(FAKE_DJANGO='3.1.3')
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        trace = self.trace.read_text().splitlines()
+        bootstrap = [line for line in trace if 'install --upgrade' in line]
+        self.assertEqual(1, len(bootstrap), trace)
+        self.assertIn('|-m pip install --upgrade pip setuptools<81 wheel packaging|', bootstrap[0])
+
+    def test_system_runtime_bootstrap_keeps_the_requirements_setuptools(self):
+        self.requirements.write_text('Django==3.1.3\nsetuptools<81\n')
+        result = self.run_shell(
+            'compgen() { return 1; }; Install_CyberCP_Runtime_Python_Requirements '
+            + shlex.quote(str(self.requirements)), FAKE_DJANGO='3.1.3')
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn('|-m pip install --upgrade pip setuptools<81 wheel packaging|', self.trace.read_text())
+        self.trace.write_text('')
+        result = self.run_shell(
+            'compgen() { return 0; }; Install_CyberCP_Runtime_Python_Requirements '
+            + shlex.quote(str(self.requirements)), FAKE_DJANGO='3.1.3')
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn('install --upgrade --ignore-installed setuptools<81 wheel packaging --break-system-packages',
+                      self.trace.read_text())
+
+    def test_upgrade_environment_bootstrap_reads_the_requirements_first(self):
+        download = SOURCE.index('\nDownload_Requirement || exit 1\n')
+        bootstrap = SOURCE.index('/usr/local/CyberPanel/bin/python -m pip install --upgrade pip '
+                                 '"$(Requirements_Setuptools /usr/local/requirments.txt)" wheel packaging')
+        self.assertLess(download, bootstrap)
+        self.assertNotIn('pip install --upgrade pip setuptools wheel packaging', SOURCE)
 
 
 if __name__ == '__main__':

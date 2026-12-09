@@ -40,3 +40,7 @@ PyJWT
 python-dotenv
 # The distribution virtualenv used by upgrade fallback requires filelock 3.x.
 filelock<4
+# google-api-core 1.23 and google-api-python-client 1.12 import pkg_resources,
+# which setuptools 81 removed; on Python 3.9 and later pip would install 82+.
+# cyberpanel_upgrade.sh upgrades setuptools to this requirement before the rest.
+setuptools<81

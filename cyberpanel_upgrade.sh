@@ -1228,6 +1228,18 @@ Run_Upgrade_Command() {
   [[ "${command_status[1]}" -eq 0 ]]
 }
 
+# The setuptools requirement a requirements file states, else plain setuptools.
+# requirments-old.txt says setuptools<81: its Google client libraries import
+# pkg_resources, which setuptools 81 removed, and on Python 3.9 and later pip
+# would otherwise upgrade to 82 before the requirements are installed (every
+# panel page then answers 500; a later --ignore-installed of the pin leaves two
+# copies). A line with an environment marker is not read.
+Requirements_Setuptools() {
+  local spec=''
+  [[ -r "$1" ]] && spec=$(sed -n -E 's/^[[:space:]]*(setuptools[[:space:]]*[<>=!~][^#;]*[^#;[:space:]])[[:space:]]*(#.*)?$/\1/p' "$1" | head -n 1)
+  printf '%s\n' "${spec:-setuptools}"
+}
+
 Install_Panel_Runtime_Requirements() {
   local runtime_python="$1"
   local requirements_file="$2"
@@ -1238,7 +1250,7 @@ Install_Panel_Runtime_Requirements() {
     echo 'Panel runtime interpreter or requirements are unavailable.' >&2
     return 1
   fi
-  if ! Run_Upgrade_Command env -u PYTHONHOME -u PYTHONPATH "$runtime_python" -m pip install --upgrade pip setuptools wheel packaging; then
+  if ! Run_Upgrade_Command env -u PYTHONHOME -u PYTHONPATH "$runtime_python" -m pip install --upgrade pip "$(Requirements_Setuptools "$requirements_file")" wheel packaging; then
     return 1
   fi
   # Earlier upgrades installed with --ignore-installed, which leaves the old copy
@@ -1556,9 +1568,9 @@ Install_CyberCP_Runtime_Python_Requirements() {
     # it makes pip uninstall the distro package and fails because it has no
     # pip RECORD file. Leave that pip in place and overlay only our runtime
     # build dependencies without uninstalling distro-owned files.
-    Run_Upgrade_Command env -u PYTHONHOME -u PYTHONPATH PIP_DISABLE_PIP_VERSION_CHECK=1 "$runtime_python" -m pip install --upgrade --ignore-installed setuptools wheel packaging "${pip_extra[@]}" || return 1
+    Run_Upgrade_Command env -u PYTHONHOME -u PYTHONPATH PIP_DISABLE_PIP_VERSION_CHECK=1 "$runtime_python" -m pip install --upgrade --ignore-installed "$(Requirements_Setuptools "$requirements_file")" wheel packaging "${pip_extra[@]}" || return 1
   else
-    Run_Upgrade_Command env -u PYTHONHOME -u PYTHONPATH PIP_DISABLE_PIP_VERSION_CHECK=1 "$runtime_python" -m pip install --upgrade pip setuptools wheel packaging || return 1
+    Run_Upgrade_Command env -u PYTHONHOME -u PYTHONPATH PIP_DISABLE_PIP_VERSION_CHECK=1 "$runtime_python" -m pip install --upgrade pip "$(Requirements_Setuptools "$requirements_file")" wheel packaging || return 1
   fi
   Repair_Pip_Filelock_Compatibility "$runtime_python" "${pip_extra[@]}" || return 1
   Run_Upgrade_Command env -u PYTHONHOME -u PYTHONPATH PIP_DISABLE_PIP_VERSION_CHECK=1 "$runtime_python" -m pip install --default-timeout=3600 --ignore-installed "${pip_extra[@]}" -r "$requirements_file"
@@ -1793,12 +1805,13 @@ fi
 
 # shellcheck disable=SC1091
 . /usr/local/CyberPanel/bin/activate
-if ! /usr/local/CyberPanel/bin/python -m pip install --upgrade pip setuptools wheel packaging; then
+# The requirements first: they say which setuptools the environment may have.
+Download_Requirement || exit 1
+
+if ! /usr/local/CyberPanel/bin/python -m pip install --upgrade pip "$(Requirements_Setuptools /usr/local/requirments.txt)" wheel packaging; then
   echo -e "[$(date +"%Y-%m-%d %H:%M:%S")] FATAL: Unable to prepare the CyberPanel upgrade environment" | tee -a /var/log/cyberpanel_upgrade_debug.log
   exit 1
 fi
-
-Download_Requirement || exit 1
 
 if ! /usr/local/CyberPanel/bin/python -m pip install --default-timeout=3600 --ignore-installed -r /usr/local/requirments.txt; then
   echo -e "[$(date +"%Y-%m-%d %H:%M:%S")] FATAL: Unable to install CyberPanel upgrade requirements" | tee -a /var/log/cyberpanel_upgrade_debug.log
