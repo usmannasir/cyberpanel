@@ -5373,7 +5373,7 @@ milter_default_action = accept
         # Retain this entry point for callers, but preserve the operator's PHP
         # branch selection. Required panel PHP is handled by setupPHPSymlink.
         from plogical.phpPackageUpgrade import upgrade_installed_php
-        command = upgrade_installed_php()
+        command = upgrade_installed_php(log=Upgrade.stdOut)
         Upgrade.stdOut('Updated installed PHP packages.' if command else
                        'No packaged PHP runtimes found; preserving the existing selection.')
 
