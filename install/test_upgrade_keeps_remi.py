@@ -79,7 +79,7 @@ class RemiRelease(unittest.TestCase):
         # ends before EPEL is touched.
         start = SOURCE.index('\nPre_Upgrade_Setup_Repository() {')
         body = SOURCE[start:SOURCE.index('\nelif [[ "$Server_OS" = "Ubuntu" ]] ; then', start)]
-        update = body.index('yum update -y "${OLS_RPM_EXCLUDES[@]}" || return 1')
+        update = body.index('yum update -y "${OLS_RPM_EXCLUDES[@]}" "${Kept_PHP_Excludes[@]}" || return 1')
         self.assertLess(body.index('Remember_Remi_Release'), body.index('Restore_Remi_Release'))
         self.assertLess(body.index('Restore_Remi_Release'), update)
         self.assertLess(update, body.index('yum autoremove epel-release -y'))
