@@ -150,6 +150,32 @@ changing anything and leave one copy of each Python package in the panel.
   AlmaLinux 8 upgrading from 3.0.7, and on Ubuntu 22.04. See
   `docs/CSF_PRESERVATION.md`.
 
+### Fixed later in build 22 (2026-12-09)
+- On Ubuntu 24.04, an upgrade no longer takes MariaDB down when a MariaDB
+  update is waiting in its repository. The update asked whether to replace
+  `/etc/mysql/mariadb.conf.d/50-server.cnf`, which every CyberPanel install
+  changes. In a terminal the upgrade command waited at that question; run
+  without a terminal (for example detached with `nohup`) the question failed
+  ("end of file on stdin at conffile prompt"), the panel and every website
+  that uses a database were down until something started MariaDB again, and
+  the package stayed half-installed. Every package command of the upgrade
+  now keeps changed configuration files. On a server an earlier upgrade left
+  that way, running the upgrade command again configures the waiting
+  database packages first, keeping that file.
+- An upgrade no longer stops with exit code 78 and "Custom OLS overlay
+  aborted: An unmanaged OLS process is also running ... openlitespeed
+  (lscgid)" whose parent is `lsphp` (or "A different or deleted LiteSpeed
+  process is active"), on a server that uses OpenLiteSpeed's namespace
+  isolation (`namespace` in `httpd_config.conf`) while its PHP sites are in
+  use. OpenLiteSpeed leaves a small helper beside each PHP process it starts
+  that way; the helpers serve no connection, stay with their PHP process
+  across OpenLiteSpeed restarts and end with it. They are no longer counted
+  as processes of the server; one met in the moment its PHP process ends is
+  looked at again, for up to five seconds, before it counts.
+  The first reproduced on Ubuntu 24.04; the second on Ubuntu 24.04 and 22.04
+  with OpenLiteSpeed's namespace isolation on, as set on our own shared
+  hosting servers.
+
 ## v3.0.21 (build 21) — 2026-11-25
 
 Upgrades from releases older than 3.0.8 no longer stop at the mail check, and
