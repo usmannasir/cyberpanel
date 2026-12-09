@@ -175,6 +175,22 @@ changing anything and leave one copy of each Python package in the panel.
   The first reproduced on Ubuntu 24.04; the second on Ubuntu 24.04 and 22.04
   with OpenLiteSpeed's namespace isolation on, as set on our own shared
   hosting servers.
+- An upgrade no longer stops with exit code 1, the panel stopped, on a
+  server whose administrator keeps a PHP version from updates: a package
+  hold (`apt-mark hold lsphp81`; apt-get said "Held packages were changed
+  and -y was used without --allow-change-held-packages") or a dnf
+  `exclude=`/`excludepkgs=` setting (dnf could not update that version's
+  other packages). The upgrade now leaves such a PHP version as it is, all
+  its packages, and names it in its output ("PHP lsphp81 left as it is:
+  ... kept from updates on this server"); the other PHP versions are
+  updated as before.
+- On AlmaLinux, Rocky Linux and other EL servers, the upgrade command no
+  longer drops the `exclude=`/`excludepkgs=` lines of
+  `/etc/yum.repos.d/litespeed.repo` when it replaces that file, and no
+  longer updates the packages they kept (for example a server's own PHP
+  builds) to LiteSpeed's. The kept packages go into the new file, and the
+  system update leaves their PHP versions as they are.
+  Reproduced on Ubuntu 22.04 (hold) and AlmaLinux 8 (exclude).
 
 ## v3.0.21 (build 21) — 2026-11-25
 
