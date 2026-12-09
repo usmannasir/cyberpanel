@@ -214,6 +214,37 @@ Repair_Dovecot_Missing_SNI() {
   return 1
 }
 
+# dpkg asks before it replaces a configuration file the administrator changed.
+# Without a terminal that question fails the package after its maintainer script
+# has stopped the service, and nothing starts it again. Every CyberPanel install
+# on Ubuntu changes MariaDB's 50-server.cnf, so a waiting MariaDB update left the
+# database, the panel and every database-driven website stopped. Every package
+# command of this upgrade, the Python upgrader's included, therefore keeps
+# changed configuration files, as the main package upgrade always did.
+# Database packages that an earlier run left unconfigured that way are
+# configured first, which starts the database again before the checks below
+# need it. Any other unfinished package is configured by the upgrade's first
+# package command, after its checks: OpenLiteSpeed's package scripts, for one,
+# would restart it outside the upgrade's control.
+Keep_Changed_Package_Config_Files() {
+  command -v dpkg >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1 || return 0
+  local config=/etc/cyberpanel/upgrade-apt.conf pending
+  if [[ -z "${APT_CONFIG:-}" ]]; then
+    printf '%s\n' '// Read only by the CyberPanel upgrade (APT_CONFIG): keep changed configuration files.' \
+      'Dpkg::Options { "--force-confdef"; "--force-confold"; };' > "$config.new" &&
+      mv -f "$config.new" "$config" && export APT_CONFIG="$config"
+  fi
+  # Status unpacked, half-configured or waiting for triggers.
+  pending=$(dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' 2>/dev/null |
+    awk '$1 ~ /^.[UFWt]/ && $2 ~ /^(mariadb-|mysql-|libmariadb|libmysqlclient|galera-)/ {print $2}')
+  if [[ -n "$pending" ]]; then
+    echo "Finishing database packages left unconfigured, keeping changed configuration files:" $pending
+    DEBIAN_FRONTEND=noninteractive dpkg --force-confdef --force-confold --configure $pending < /dev/null ||
+      echo "WARNING: dpkg could not configure them (another package job may be running); the database may still be stopped." >&2
+  fi
+  return 0
+}
+
 Check_Upgrade_Services() {
   UPGRADE_ACTIVE_SERVICES=()
   local service
@@ -2474,6 +2505,8 @@ if [[ "$*" = *"--debug"* ]] ; then
 fi
 
 Check_Root
+
+Keep_Changed_Package_Config_Files
 
 Check_Upgrade_Services || exit 1
 

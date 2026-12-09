@@ -6929,7 +6929,8 @@ pm.max_spare_servers = 3
                 try:
                     output = subprocess.check_output(command, shell=True)
                     if output and output.decode("utf-8").find("quota/") == -1:
-                        command = "sudo apt install linux-image-extra-virtual -y"
+                        # No sudo: the upgrade runs as root, and sudo would drop APT_CONFIG.
+                        command = "apt install linux-image-extra-virtual -y"
                         Upgrade.executioner(command, command, 0, True)
                 except Exception as e:
                     Upgrade.stdOut(f"Error checking quota modules: {str(e)}")
@@ -7579,11 +7580,35 @@ RewriteRule ^(.*)$ https://proxyApacheBackendSSL/$1 [P,L]
 
 
 
+def keep_changed_package_config_files(config='/etc/cyberpanel/upgrade-apt.conf'):
+    """Every apt command of this upgrade keeps configuration files the administrator changed.
+
+    Without a terminal, dpkg's question about such a file fails the package after its
+    maintainer script stopped the service (MariaDB stayed stopped). The terminal upgrade
+    sets this up before its own package steps (cyberpanel_upgrade.sh,
+    Keep_Changed_Package_Config_Files); an upgrade from the panel page or an automatic
+    update starts here.
+    """
+    if os.environ.get('APT_CONFIG') or not (shutil.which('apt-get') and shutil.which('dpkg')):
+        return
+    try:
+        with open(config + '.new', 'w') as output:
+            output.write('// Read only by the CyberPanel upgrade (APT_CONFIG): keep changed configuration files.\n'
+                         'Dpkg::Options { "--force-confdef"; "--force-confold"; };\n')
+        os.replace(config + '.new', config)
+    except OSError as error:
+        print('WARNING: cannot write %s (%s); package updates may stop at configuration questions'
+              % (config, error), file=sys.stderr)
+        return
+    os.environ['APT_CONFIG'] = config
+
+
 def main():
     parser = argparse.ArgumentParser(description='CyberPanel Installer')
     parser.add_argument('branch', help='Install from branch name.')
 
     args = parser.parse_args()
+    keep_changed_package_config_files()
 
     try:
         Upgrade.upgrade(args.branch)
