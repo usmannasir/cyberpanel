@@ -992,7 +992,9 @@ class StopBesideEarlierGenerationTests(unittest.TestCase):
     def test_a_process_younger_than_the_stopping_master_still_refuses(self):
         def newer():
             self.process(150, 1, '900', cmdline=b'openlitespeed (lscgid)\x00')
-        with self.assertRaisesRegex(RuntimeError, 'unmanaged OLS process'):
+        # A CGI daemon under init is first looked at again (it may be a PHP helper that is ending,
+        # see test_ols_application_helpers); meanwhile the master exits, so the refusal comes from the stop.
+        with self.assertRaisesRegex(RuntimeError, 'unmanaged OLS process|unverified OLS process appeared during shutdown'):
             self.stop(newer, lambda: None)
         self.assertEqual(self.killed, [])
 
@@ -1059,7 +1061,9 @@ class StopBesideEarlierGenerationTests(unittest.TestCase):
             self.restart_during_stop(2)
 
     def test_a_newer_master_outside_the_stopping_unit_is_not_taken_for_a_restart(self):
-        with self.assertRaisesRegex(RuntimeError, 'unmanaged OLS process') as raised:
+        # The old CGI daemon under init is looked at again first (see the test above); by then it has ended
+        # and the newer master's own unit is refused.
+        with self.assertRaisesRegex(RuntimeError, 'unmanaged OLS process|unrecognized systemd service owns the OLS master: other.service') as raised:
             self.restart_during_stop(1, group='other.service')
         self.assertNotIsInstance(raised.exception, control.OLSStartedDuringStop)
 

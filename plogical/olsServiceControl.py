@@ -36,6 +36,7 @@ RECOVERY_POLICY_BYTES = b'CYBERPANEL_STOCK_RECOVERY_V1\nAUTO_SSL=disabled\n'
 RECOVERY_POLICY_DIAGNOSTIC = '[StockRecovery] Native AutoSSL remains inactive to preserve stock behavior'
 # OpenLiteSpeed's own process titles: its main, its workers and its CGI daemon.
 PROCESS_TITLE = re.compile(rb'openlitespeed \((?:lshttpd - (?:main|#[0-9]+)|lscgid)\)\x00*')
+CGI_DAEMON_TITLE = re.compile(rb'openlitespeed \(lscgid\)\x00*')
 
 
 def recovery_policy_identity(root):
@@ -824,16 +825,81 @@ class OLSService:
                 return False
         return True
 
-    def _native_state(self):
-        self.controller()
-        result = run([str(self.control), 'status'])
-        matched = re.findall(r'is running with PID ([1-9][0-9]*)\.', result.stdout)
-        stopped = 'is not running.' in result.stdout
-        if len(matched) != (0 if stopped else 1):
-            raise RuntimeError('Cannot determine OpenLiteSpeed service state')
-        master = int(matched[0]) if matched else None
+    def _litespeed(self, entry):
+        """Whether this /proc entry runs OpenLiteSpeed: the installed binary, a replaced or deleted
+        copy of it, or anything named like it."""
+        executable = os.readlink(str(entry / 'exe'))
         aliases = {str(self.root / 'bin' / name) for name in ('openlitespeed', 'litespeed', 'lshttpd')}
-        processes = {}
+        return ('litespeed' in (entry / 'comm').read_text() or executable.split(' (deleted)')[0] in aliases
+                or os.path.samefile(str(entry / 'exe'), str(self.binary)))
+
+    def _application_helper(self, entry):
+        """Whether this LiteSpeed process is the helper OpenLiteSpeed leaves beside an application it started.
+
+        With namespace isolation (the `namespace` setting) the CGI daemon starts each
+        PHP process in a new session and leaves a copy of itself as that process's
+        child: a process of the OpenLiteSpeed binary with the CGI daemon's title,
+        in the session its parent leads and in its parent's control group. It is no
+        server: it serves no connection and holds no listener. It lives as long as
+        its PHP process, which OpenLiteSpeed leaves running across its own stops and
+        restarts (the vendor unit stops with KillMode=none), on the binary it was
+        started from, also once that file has been replaced. It is therefore not one
+        of the processes this class controls. A CGI daemon whose parent is init or
+        OpenLiteSpeed itself is the server's own (see _previous_generation).
+        """
+        try:
+            fields = (entry / 'stat').read_text().rsplit(')', 1)[1].split()
+            parent = int(fields[1])
+            if parent <= 1 or int(fields[3]) != parent or not CGI_DAEMON_TITLE.fullmatch((entry / 'cmdline').read_bytes()):
+                return False
+            above = self.proc / str(parent)
+            return not self._litespeed(above) and (above / 'cgroup').read_text() == (entry / 'cgroup').read_text()
+        except (FileNotFoundError, ProcessLookupError, IndexError, ValueError):
+            return False
+
+    # A helper whose PHP process ended is gone within about a second (up to 0.96 s
+    # measured on Ubuntu 24.04 with 83 PHP processes ended); each one met is given
+    # this long. One look at the state waits this long in all for such helpers.
+    HELPER_ENDING_SECONDS = 5
+    HELPER_ENDING_LIMIT = 30
+
+    def _helper_in_passing(self, entry):
+        """(pid, start ticks) of a LiteSpeed process that may be a helper whose PHP process ended, or None.
+
+        Such a helper fails _application_helper: its exiting parent's executable can
+        no longer be read, or it has init as parent until it notices that its PHP
+        process is gone and ends. That is any process with the CGI daemon's title
+        under a parent that is not OpenLiteSpeed, unless this class has already seen
+        it as one of the server's. It is looked at again before it counts (see _scan).
+        """
+        try:
+            if not CGI_DAEMON_TITLE.fullmatch((entry / 'cmdline').read_bytes()):
+                return None
+            fields = (entry / 'stat').read_text().rsplit(')', 1)[1].split()
+            pid, parent, ticks = int(entry.name), int(fields[1]), fields[19]
+            if ticks in (self._observed_processes.get(pid), self._draining_processes.get(pid)):
+                return None
+        except (FileNotFoundError, ProcessLookupError, IndexError, ValueError):
+            return None
+        if parent > 1:
+            try:
+                if self._litespeed(self.proc / str(parent)):
+                    return None
+            except (FileNotFoundError, ProcessLookupError):
+                pass  # the parent is exiting
+        return pid, ticks
+
+    def _scan(self, ending, final):
+        """The processes of the installed binary as {pid: (parent, start ticks)}, and whether one was left out.
+
+        Application helpers are left out (see _application_helper), and so is a
+        process that may be a helper whose PHP process ended (see _helper_in_passing)
+        while it has been seen for less than HELPER_ENDING_SECONDS. `ending` maps each
+        such process to when it was first seen. After that, or in the final look, it
+        counts like any other.
+        """
+        now = time.monotonic()
+        processes, waiting = {}, False
         for entry in self.proc.iterdir():
             if not entry.name.isdigit():
                 continue
@@ -841,15 +907,40 @@ class OLSService:
                 name = (entry / 'comm').read_text().strip()
                 if re.search(r'wswatch.sh', name):
                     raise RuntimeError('Vendor OLS control could terminate an active watchdog')
-                executable = os.readlink(str(entry / 'exe'))
                 same_binary = os.path.samefile(str(entry / 'exe'), str(self.binary))
-                if not same_binary and ('litespeed' in name or executable.split(' (deleted)')[0] in aliases):
+                litespeed = same_binary or self._litespeed(entry)
+                if litespeed and self._application_helper(entry):
+                    continue
+                helper = self._helper_in_passing(entry) if litespeed and not final else None
+                if helper and now - ending.setdefault(helper, now) < self.HELPER_ENDING_SECONDS:
+                    waiting = True
+                    continue
+                if litespeed and not same_binary:
                     raise RuntimeError('A different or deleted LiteSpeed process is active')
                 if same_binary:
                     fields = (entry / 'stat').read_text().rsplit(')', 1)[1].split()
                     processes[int(entry.name)] = (int(fields[1]), fields[19])
             except (FileNotFoundError, ProcessLookupError):
                 continue
+        return processes, waiting
+
+    def _native_state(self):
+        self.controller()
+        ending, deadline = {}, time.monotonic() + self.HELPER_ENDING_LIMIT
+        while True:
+            # The status and the scan are taken together, again while a helper whose
+            # PHP process ended may still be there (see _scan).
+            final = time.monotonic() >= deadline
+            result = run([str(self.control), 'status'])
+            matched = re.findall(r'is running with PID ([1-9][0-9]*)\.', result.stdout)
+            stopped = 'is not running.' in result.stdout
+            if len(matched) != (0 if stopped else 1):
+                raise RuntimeError('Cannot determine OpenLiteSpeed service state')
+            master = int(matched[0]) if matched else None
+            processes, waiting = self._scan(ending, final)
+            if not waiting:
+                break
+            time.sleep(0.1)
         if not self.reviewed_bundle_complete() and (master or processes):
             raise RuntimeError('A partially placed OLS bundle is not independently stopped')
         if not master:
