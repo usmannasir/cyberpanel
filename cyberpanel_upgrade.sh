@@ -968,25 +968,62 @@ else
 fi
 }
 
+# Packages the administrator keeps from LiteSpeed's updates (exclude= or
+# excludepkgs= in litespeed.repo, for example their own PHP builds). The
+# upgrade replaces that file below; the kept packages go into the new one,
+# which has no exclude lines of its own.
+Remember_Kept_LiteSpeed_Packages() {
+Kept_LiteSpeed_Packages=""
+[[ -f /etc/yum.repos.d/litespeed.repo ]] || return 0
+Kept_LiteSpeed_Packages=$(sed -n -E 's/^[[:space:]]*(exclude|excludepkgs)[[:space:]]*=[[:space:]]*//p' /etc/yum.repos.d/litespeed.repo | tr ',[:space:]' '\n' | sed '/^$/d' | sort -u | tr '\n' ' ')
+Kept_LiteSpeed_Packages=${Kept_LiteSpeed_Packages% }
+}
+
+Restore_Kept_LiteSpeed_Packages() {
+[[ -n "${Kept_LiteSpeed_Packages:-}" && -f /etc/yum.repos.d/litespeed.repo ]] || return 0
+if grep -q -E '^[[:space:]]*(exclude|excludepkgs)[[:space:]]*=' /etc/yum.repos.d/litespeed.repo ; then
+  echo -e "[$(date +"%Y-%m-%d %H:%M:%S")] WARNING: the new litespeed.repo has exclude lines of its own; add these packages kept before to them: $Kept_LiteSpeed_Packages" | tee -a /var/log/cyberpanel_upgrade_debug.log
+  return 0
+fi
+sed -i -E "/^\[[^]]+\][[:space:]]*$/a excludepkgs=$Kept_LiteSpeed_Packages" /etc/yum.repos.d/litespeed.repo
+echo -e "[$(date +"%Y-%m-%d %H:%M:%S")] Packages kept from LiteSpeed updates stay excluded in litespeed.repo: $Kept_LiteSpeed_Packages" | tee -a /var/log/cyberpanel_upgrade_debug.log
+}
+
+# A PHP version (lsphpNN) with a kept package is left out of the system update
+# as a whole: its other packages need the kept one's newer release, so dnf
+# cannot update them, and with best=True that stops the whole update.
+Kept_PHP_Version_Excludes() {
+Kept_PHP_Excludes=()
+local names branch
+names=$( { printf '%s\n' "${Kept_LiteSpeed_Packages:-}"; sed -n -E 's/^[[:space:]]*(exclude|excludepkgs)[[:space:]]*=[[:space:]]*//p' /etc/dnf/dnf.conf /etc/yum.conf 2>/dev/null; } | tr ',[:space:]' '\n')
+for branch in $(grep -o -E '^lsphp[0-9]{2}' <<< "$names" | sort -u) ; do
+  Kept_PHP_Excludes+=("--exclude=$branch" "--exclude=$branch-*")
+  echo -e "[$(date +"%Y-%m-%d %H:%M:%S")] PHP $branch left as it is: a package of it is kept from updates on this server" | tee -a /var/log/cyberpanel_upgrade_debug.log
+done
+}
+
 Pre_Upgrade_Setup_Repository() {
 echo -e "[$(date +"%Y-%m-%d %H:%M:%S")] Pre_Upgrade_Setup_Repository started for OS: $Server_OS" | tee -a /var/log/cyberpanel_upgrade_debug.log
 
 if [[ "$Server_OS" = "CentOS" ]] ; then
   echo -e "[$(date +"%Y-%m-%d %H:%M:%S")] Setting up CentOS repositories..." | tee -a /var/log/cyberpanel_upgrade_debug.log
   rm -f /etc/yum.repos.d/CyberPanel.repo
+  Remember_Kept_LiteSpeed_Packages
   rm -f /etc/yum.repos.d/litespeed.repo
   if [[ "$Server_Country" = "CN" ]] ; then
     curl -o /etc/yum.repos.d/litespeed.repo https://cyberpanel.sh/litespeed/litespeed_cn.repo
   else
     curl -o /etc/yum.repos.d/litespeed.repo https://cyberpanel.sh/litespeed/litespeed.repo
   fi
+  Restore_Kept_LiteSpeed_Packages
   yum clean all
   Remember_Remi_Release
   # Before the update: a 9 or 10 server whose Remi an earlier upgrade removed
   # cannot update LiteSpeed's PHP packages without it, and the upgrade would
   # end here.
   Restore_Remi_Release
-  if [[ -z "${CYBERPANEL_CSF_STATE:-}" ]]; then yum update -y "${OLS_RPM_EXCLUDES[@]}" || return 1; fi
+  Kept_PHP_Version_Excludes
+  if [[ -z "${CYBERPANEL_CSF_STATE:-}" ]]; then yum update -y "${OLS_RPM_EXCLUDES[@]}" "${Kept_PHP_Excludes[@]}" || return 1; fi
   yum autoremove epel-release -y
   rm -f /etc/yum.repos.d/epel.repo
   rm -f /etc/yum.repos.d/epel.repo.rpmsave
@@ -1055,7 +1092,7 @@ EOF
     fi
     yum install yum-plugin-priorities -y
 
-    if [[ -z "${CYBERPANEL_CSF_STATE:-}" ]]; then yum update -y "${OLS_RPM_EXCLUDES[@]}" || return 1; fi
+    if [[ -z "${CYBERPANEL_CSF_STATE:-}" ]]; then yum update -y "${OLS_RPM_EXCLUDES[@]}" "${Kept_PHP_Excludes[@]}" || return 1; fi
 
     yum install -y wget strace htop net-tools telnet curl which bc telnet htop libevent-devel gcc libattr-devel xz-devel gpgme-devel curl-devel git socat openssl-devel MariaDB-shared mariadb-devel python36u python36u-pip python36u-devel bind-utils
 
