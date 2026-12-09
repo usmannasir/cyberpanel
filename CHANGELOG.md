@@ -191,6 +191,17 @@ changing anything and leave one copy of each Python package in the panel.
   builds) to LiteSpeed's. The kept packages go into the new file, and the
   system update leaves their PHP versions as they are.
   Reproduced on Ubuntu 22.04 (hold) and AlmaLinux 8 (exclude).
+- On AlmaLinux 8, Rocky Linux 8, CloudLinux 8 and Ubuntu 20.04, an upgrade
+  no longer installs setuptools 82 into a panel that runs on Python 3.9 or
+  later (for example one rebuilt with AlmaLinux's `python39`). The Django
+  3.1 requirements of these systems include Google client libraries that
+  need `pkg_resources`, which setuptools 81 removed: the upgrade ended with
+  "Panel verification failed after the upgrade" (exit code 1) and every
+  panel page answered with error 500 (`No module named 'pkg_resources'`).
+  The upgrade now keeps setuptools below 81 there. On a server an earlier
+  upgrade left that way, running the upgrade command again puts setuptools
+  80 back and the panel answers again.
+  Reproduced on AlmaLinux 8 with the panel on Python 3.9.
 
 ## v3.0.21 (build 21) — 2026-11-25
 
