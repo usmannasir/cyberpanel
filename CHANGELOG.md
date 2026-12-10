@@ -203,6 +203,20 @@ changing anything and leave one copy of each Python package in the panel.
   80 back and the panel answers again.
   Reproduced on AlmaLinux 8 with the panel on Python 3.9.
 
+### Added later in build 22 (2026-12-10)
+- Post-quantum key exchange for websites: OpenLiteSpeed now offers
+  X25519MLKEM768 (ML-KEM) for HTTPS over TLS 1.3, HTTP/2 and HTTP/3 on
+  Ubuntu 24.04 and 26.04 and on AlmaLinux, Rocky Linux and CloudLinux 8, 9
+  and 10. Clients that offer it (for example OpenSSL 3.5 and later) now
+  agree on it; other clients keep X25519 or P-256 as before. Earlier cores
+  refused a client that offered only post-quantum key exchange ("handshake
+  failure"). The core is the same OpenLiteSpeed 2.5.7 sources rebuilt
+  against a newer BoringSSL (8b43ff0f); the CyberPanel module 2.7.7 and
+  ModSecurity are unchanged. Fresh installs get it, and existing servers
+  on the next upgrade (command, Version Management page or automatic
+  updates). Ubuntu 22.04 keeps its current core for now. Source:
+  https://cyberpanel.net/openlitespeed-2.5.7-pq-source.tar.gz
+
 ## v3.0.21 (build 21) — 2026-11-25
 
 Upgrades from releases older than 3.0.8 no longer stop at the mail check, and
