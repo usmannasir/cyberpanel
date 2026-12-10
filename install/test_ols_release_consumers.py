@@ -61,7 +61,7 @@ class ReleaseConsumerTests(unittest.TestCase):
     def test_jammy_retains_both_exact_previous_modsecurity_pairs(self):
         target = load_modsec()
         self.assertEqual(target.MODSEC_PREVIOUS['ubuntu22'], (
-            target.MODSEC_COMPATIBLE['ubuntu'], target.MODSEC_PREVIOUS['ubuntu'][0]))
+            target.MODSEC_PREVIOUS['ubuntu'][0], target.MODSEC_PREVIOUS['ubuntu'][1]))
         self.assertEqual(target.MODSEC_PREVIOUS['ubuntu22'][0]['core_sha256'],
                          'b9cc7c65c56349f3a10ede68c59ae6188bb6eda6ace4d1f3f27b827d3caf83b5')
         self.assertEqual(target.MODSEC_PREVIOUS['ubuntu22'][1]['core_sha256'],

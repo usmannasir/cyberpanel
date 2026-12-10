@@ -1588,34 +1588,38 @@ class Upgrade:
                 return None  # Intentionally keep the installed bundle.
 
             # Paired security core 2.5.7 and unchanged paid module 2.7.7 release artifacts.
+            # 2.5.7-pq (December 2026): the same 2.5.7 core sources rebuilt against BoringSSL
+            # 8b43ff0f, which adds X25519MLKEM768 post-quantum key exchange; module and
+            # ModSecurity unchanged. Ubuntu 22.04 keeps jammy-r1: its stock-recovery policy
+            # pins that core (olsServiceControl.RECOVERED_JAMMY_BUNDLE, cyberpanel_upgrade.sh).
             # Includes: PHPConfig API, Origin Header Forwarding, ReadApacheConf (with Portmap), Auto-SSL (ACME v2), ModSecurity ABI Compatibility
             # Core v2.5.1: HttpReq::getDocRoot NULL-vhost hardening — no module can crash the worker on unmatched-Host 4xx responses
             # The ABI marker prevents incompatible stock-core loading.
             #   Cloudflare 520 storms); adds a real `ls_enabled 0` kill-switch. NEVER ship 2.7.0-2.7.3 again.
             # EL10 uses its dedicated ABI-matched release set. Existing platform
             # mappings use the same release with native runtime dependencies.
-            BINARY_CONFIGS = {'rhel8': {'url': 'https://cyberpanel.net/openlitespeed-2.5.7-x86_64-rhel8',
+            BINARY_CONFIGS = {'rhel8': {'url': 'https://cyberpanel.net/openlitespeed-2.5.7-pq-x86_64-rhel8',
                        'module_url': 'https://cyberpanel.net/cyberpanel_ols-2.7.7-x86_64-rhel8.so',
                        'modsec_url': 'https://cyberpanel.net/mod_security-2.5.6-x86_64-rhel8.so',
-                       'sha256': {'binary': 'b03111ae378b56cb487c3cb57d19e1f0adc1145516454f1eb7a7093661ccbc2b',
+                       'sha256': {'binary': 'eae983e9f4e5aa0535687a30e9714d2d337b21308e14b30b62975b0133292aa9',
                                   'module': 'c28caa4c0d8ef4c021ae347079481db5d21ed52eb60a7edffe3d2cf8239f6733',
                                   'modsec': '12b5139447af8c5a17a9d278746f0d5f20e90e2a620951a15e4945ab0a75f708'}},
-             'rhel9': {'url': 'https://cyberpanel.net/openlitespeed-2.5.7-crs-scopes-x86_64-rhel9',
+             'rhel9': {'url': 'https://cyberpanel.net/openlitespeed-2.5.7-crs-scopes-pq-x86_64-rhel9',
                        'module_url': 'https://cyberpanel.net/cyberpanel_ols-2.7.7-x86_64-rhel9.so',
                        'modsec_url': 'https://cyberpanel.net/mod_security-crs-scopes-x86_64-rhel9.so',
-                       'sha256': {'binary': '0792b848f9912ee092f17272575513a960bcc23e5a237e95b8c632e7ed2513df',
+                       'sha256': {'binary': 'd31b655414891f19dfe42aa5d332432ef60b9cf31a3aad2c01b47c3440e26052',
                                   'module': '7a4d92b6050581e17585cb7be9369d6e7d0496e051fa158a65c049c78db8aedb',
                                   'modsec': 'e45ab08d016a22b5cb3ae4a10babeb848a1a6a8f14c9bc49d288a25462f872f1'}},
-             'rhel10': {'url': 'https://cyberpanel.net/openlitespeed-2.5.7-x86_64-rhel10',
+             'rhel10': {'url': 'https://cyberpanel.net/openlitespeed-2.5.7-pq-x86_64-rhel10',
                         'module_url': 'https://cyberpanel.net/cyberpanel_ols-2.7.7-x86_64-rhel10.so',
                         'modsec_url': 'https://cyberpanel.net/mod_security-2.5.6-x86_64-rhel10.so',
-                        'sha256': {'binary': 'fb65d7f438da8f7dfa4057b9c42d5f0b50d8b742e0e9bef1959fc0b432837c96',
+                        'sha256': {'binary': '840abf736ab4f76879595c1861fa025cc7e5a515f9f78ce6fcd775f83a45e880',
                                    'module': 'edc783f288ba4d5baf4a51748900ddd8f13ccb147ed88ffee73e4fb559b20db2',
                                    'modsec': 'a6748193c53193accdba1799019a1149fa6fbddc4bca847f1a6361450b006bde'}},
-             'ubuntu': {'url': 'https://cyberpanel.net/openlitespeed-2.5.7-crs-scopes-x86_64-ubuntu',
+             'ubuntu': {'url': 'https://cyberpanel.net/openlitespeed-2.5.7-crs-scopes-pq-x86_64-ubuntu',
                         'module_url': 'https://cyberpanel.net/cyberpanel_ols-2.7.7-x86_64-ubuntu.so',
                         'modsec_url': 'https://cyberpanel.net/mod_security-crs-scopes-x86_64-ubuntu.so',
-                        'sha256': {'binary': 'b9cc7c65c56349f3a10ede68c59ae6188bb6eda6ace4d1f3f27b827d3caf83b5',
+                        'sha256': {'binary': '404fcb6dfd57a203d29991025dbe775fec3698e94d62170ee90bb479ad527d2b',
                                    'module': '41ae567f45931691e34facf1914bf78bb95236d9f8b1ee75d455cbbc19ca6d8b',
                                    'modsec': '62e0feec6a3914e889750cef4e07942db21ba35c77ffa83c86f707e4d4463fbe'}},
              'ubuntu22': {'url': 'https://cyberpanel.net/openlitespeed-2.5.7-jammy-r1-x86_64-ubuntu',
@@ -1624,10 +1628,10 @@ class Upgrade:
                         'sha256': {'binary': '863687f29a529d379224fe32115d9326028038dd2d38e5aac26ddb4bc5a3bf55',
                                    'module': '41ae567f45931691e34facf1914bf78bb95236d9f8b1ee75d455cbbc19ca6d8b',
                                    'modsec': '62e0feec6a3914e889750cef4e07942db21ba35c77ffa83c86f707e4d4463fbe'}},
-             'ubuntu26': {'url': 'https://cyberpanel.net/openlitespeed-2.5.7-crs-scopes-x86_64-ubuntu',
+             'ubuntu26': {'url': 'https://cyberpanel.net/openlitespeed-2.5.7-crs-scopes-pq-x86_64-ubuntu',
                           'module_url': 'https://cyberpanel.net/cyberpanel_ols-2.7.7-x86_64-ubuntu.so',
                           'modsec_url': 'https://cyberpanel.net/mod_security-crs-scopes-x86_64-ubuntu26.so',
-                          'sha256': {'binary': 'b9cc7c65c56349f3a10ede68c59ae6188bb6eda6ace4d1f3f27b827d3caf83b5',
+                          'sha256': {'binary': '404fcb6dfd57a203d29991025dbe775fec3698e94d62170ee90bb479ad527d2b',
                                      'module': '41ae567f45931691e34facf1914bf78bb95236d9f8b1ee75d455cbbc19ca6d8b',
                                      'modsec': '3f6711cb51fe2fb896a54582d01d19f92f48fabc89b43a07667af54c42115153'}}}
 

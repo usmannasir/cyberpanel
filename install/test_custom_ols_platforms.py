@@ -132,7 +132,7 @@ class CustomOLSPlatformTests(unittest.TestCase):
             for kind, url in (('module', 'module_url'), ('modsec', 'modsec_url')):
                 self.assertEqual(jammy[url], configs['ubuntu'][url])
                 self.assertEqual(jammy['sha256'][kind], configs['ubuntu']['sha256'][kind])
-            self.assertEqual(configs['ubuntu']['sha256']['binary'], 'b9cc7c65c56349f3a10ede68c59ae6188bb6eda6ace4d1f3f27b827d3caf83b5')
+            self.assertEqual(configs['ubuntu']['sha256']['binary'], '404fcb6dfd57a203d29991025dbe775fec3698e94d62170ee90bb479ad527d2b')
             self.assertEqual(configs['ubuntu26']['sha256']['binary'], configs['ubuntu']['sha256']['binary'])
 
     def test_almalinux_10_uses_dedicated_artifacts(self):
@@ -158,7 +158,7 @@ class CustomOLSPlatformTests(unittest.TestCase):
         ):
             with self.subTest(path=path.name):
                 config = binary_configs(path, class_name)['rhel10']
-                self.assertTrue(config['url'].endswith('openlitespeed-2.5.7-x86_64-rhel10'))
+                self.assertTrue(config['url'].endswith('openlitespeed-2.5.7-pq-x86_64-rhel10'))
                 self.assertTrue(config['module_url'].endswith('cyberpanel_ols-2.7.7-x86_64-rhel10.so'))
                 self.assertTrue(config['modsec_url'].endswith('mod_security-2.5.6-x86_64-rhel10.so'))
                 self.assertEqual(set(config['sha256']), {'binary', 'module', 'modsec'})
@@ -191,7 +191,7 @@ class CustomOLSPlatformTests(unittest.TestCase):
 
                 config = binary_configs(path, class_name)['ubuntu26']
                 self.assertTrue(config['url'].endswith(
-                    'openlitespeed-2.5.7-crs-scopes-x86_64-ubuntu'
+                    'openlitespeed-2.5.7-crs-scopes-pq-x86_64-ubuntu'
                 ))
                 self.assertTrue(config['module_url'].endswith(
                     'cyberpanel_ols-2.7.7-x86_64-ubuntu.so'
@@ -205,14 +205,14 @@ class CustomOLSPlatformTests(unittest.TestCase):
     def test_install_and_upgrade_use_the_same_release(self):
         expected = {
             self.install_path: {
-                'rhel8': ('2.5.7', '2.7.7'),
-                'rhel9': ('2.5.7-crs-scopes', '2.7.7'),
-                'ubuntu': ('2.5.7-crs-scopes', '2.7.7'),
+                'rhel8': ('2.5.7-pq', '2.7.7'),
+                'rhel9': ('2.5.7-crs-scopes-pq', '2.7.7'),
+                'ubuntu': ('2.5.7-crs-scopes-pq', '2.7.7'),
             },
             self.upgrade_path: {
-                'rhel8': ('2.5.7', '2.7.7'),
-                'rhel9': ('2.5.7-crs-scopes', '2.7.7'),
-                'ubuntu': ('2.5.7-crs-scopes', '2.7.7'),
+                'rhel8': ('2.5.7-pq', '2.7.7'),
+                'rhel9': ('2.5.7-crs-scopes-pq', '2.7.7'),
+                'ubuntu': ('2.5.7-crs-scopes-pq', '2.7.7'),
             },
         }
 

@@ -71,3 +71,21 @@ The versioned recovery helper is maintained in
 install/olsRecoveryPreflight.py; its focused regression tests are
 install/test_ols_recovery_inline.py. Release and customer verification are
 recorded separately.
+
+## Post-quantum key exchange cores (December 2026)
+
+The 2.5.7 cores below are the same sources and patches as the cores they
+replace, rebuilt against BoringSSL `8b43ff0f72137b31b23d482f0b2344186d797b03`,
+which adds the X25519MLKEM768 key exchange for TLS 1.3 and HTTP/3. The
+CyberPanel module 2.7.7 and ModSecurity bytes are unchanged. Ubuntu 22.04
+keeps `openlitespeed-2.5.7-jammy-r1-x86_64-ubuntu`.
+
+| Core | SHA-256 |
+|---|---|
+| [openlitespeed-2.5.7-pq-x86_64-rhel8](https://cyberpanel.net/openlitespeed-2.5.7-pq-x86_64-rhel8) | `eae983e9f4e5aa0535687a30e9714d2d337b21308e14b30b62975b0133292aa9` |
+| [openlitespeed-2.5.7-crs-scopes-pq-x86_64-rhel9](https://cyberpanel.net/openlitespeed-2.5.7-crs-scopes-pq-x86_64-rhel9) | `d31b655414891f19dfe42aa5d332432ef60b9cf31a3aad2c01b47c3440e26052` |
+| [openlitespeed-2.5.7-pq-x86_64-rhel10](https://cyberpanel.net/openlitespeed-2.5.7-pq-x86_64-rhel10) | `840abf736ab4f76879595c1861fa025cc7e5a515f9f78ce6fcd775f83a45e880` |
+| [openlitespeed-2.5.7-crs-scopes-pq-x86_64-ubuntu](https://cyberpanel.net/openlitespeed-2.5.7-crs-scopes-pq-x86_64-ubuntu) (Ubuntu 24.04 and 26.04) | `404fcb6dfd57a203d29991025dbe775fec3698e94d62170ee90bb479ad527d2b` |
+
+[Corresponding source and build recipe](https://cyberpanel.net/openlitespeed-2.5.7-pq-source.tar.gz),
+SHA-256 `57f1ef40202d70be01a1974b7c6704218157df8e38eee2d52ee8de24c266ae19`.
