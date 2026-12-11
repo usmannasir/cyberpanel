@@ -39,7 +39,7 @@ class modSec:
                   'core_sha256': '404fcb6dfd57a203d29991025dbe775fec3698e94d62170ee90bb479ad527d2b'},
      'ubuntu22': {'url': 'https://cyberpanel.net/mod_security-crs-scopes-x86_64-ubuntu.so',
                   'sha256': '62e0feec6a3914e889750cef4e07942db21ba35c77ffa83c86f707e4d4463fbe',
-                  'core_sha256': '863687f29a529d379224fe32115d9326028038dd2d38e5aac26ddb4bc5a3bf55'}}
+                  'core_sha256': '3cf1fa648c024f472e0c646544794a9d1b34dc44c7ed56697c1a4bd33ff7fa36'}}
 
     # Accept the previous official pair on installations awaiting upgrade.
     MODSEC_PREVIOUS = {'rhel8': ({'url': 'https://cyberpanel.net/mod_security-2.5.6-x86_64-rhel8.so',
@@ -67,6 +67,9 @@ class modSec:
              'sha256': '057dd4a47ec7baa189f71c26a3ca4b180eea168c17d3a83c69dd47e4bc3df9ae',
              'core_sha256': 'a533f7158c2d40c354b6bdc71cd1742ad269ce051e57030a5a9b8c25cac76a1f'}),
      'ubuntu22': ({'url': 'https://cyberpanel.net/mod_security-crs-scopes-x86_64-ubuntu.so',
+             'sha256': '62e0feec6a3914e889750cef4e07942db21ba35c77ffa83c86f707e4d4463fbe',
+             'core_sha256': '863687f29a529d379224fe32115d9326028038dd2d38e5aac26ddb4bc5a3bf55'},
+           {'url': 'https://cyberpanel.net/mod_security-crs-scopes-x86_64-ubuntu.so',
              'sha256': '62e0feec6a3914e889750cef4e07942db21ba35c77ffa83c86f707e4d4463fbe',
              'core_sha256': 'b9cc7c65c56349f3a10ede68c59ae6188bb6eda6ace4d1f3f27b827d3caf83b5'},
            {'url': 'https://cyberpanel.net/mod_security-2.5.6-x86_64-ubuntu.so',

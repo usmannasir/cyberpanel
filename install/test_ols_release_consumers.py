@@ -58,17 +58,21 @@ class ReleaseConsumerTests(unittest.TestCase):
                 self.assertEqual(modsec[platform]['sha256'], config['sha256']['modsec'])
                 self.assertEqual(modsec[platform]['core_sha256'], config['sha256']['binary'])
 
-    def test_jammy_retains_both_exact_previous_modsecurity_pairs(self):
+    def test_jammy_retains_its_r1_pair_and_both_exact_previous_ubuntu_pairs(self):
         target = load_modsec()
+        jammy_r1 = dict(target.MODSEC_COMPATIBLE['ubuntu22'],
+                        core_sha256='863687f29a529d379224fe32115d9326028038dd2d38e5aac26ddb4bc5a3bf55')
         self.assertEqual(target.MODSEC_PREVIOUS['ubuntu22'], (
-            target.MODSEC_PREVIOUS['ubuntu'][0], target.MODSEC_PREVIOUS['ubuntu'][1]))
-        self.assertEqual(target.MODSEC_PREVIOUS['ubuntu22'][0]['core_sha256'],
-                         'b9cc7c65c56349f3a10ede68c59ae6188bb6eda6ace4d1f3f27b827d3caf83b5')
+            jammy_r1, target.MODSEC_PREVIOUS['ubuntu'][0], target.MODSEC_PREVIOUS['ubuntu'][1]))
+        self.assertEqual(target.MODSEC_COMPATIBLE['ubuntu22']['core_sha256'],
+                         '3cf1fa648c024f472e0c646544794a9d1b34dc44c7ed56697c1a4bd33ff7fa36')
         self.assertEqual(target.MODSEC_PREVIOUS['ubuntu22'][1]['core_sha256'],
+                         'b9cc7c65c56349f3a10ede68c59ae6188bb6eda6ace4d1f3f27b827d3caf83b5')
+        self.assertEqual(target.MODSEC_PREVIOUS['ubuntu22'][2]['core_sha256'],
                          'a533f7158c2d40c354b6bdc71cd1742ad269ce051e57030a5a9b8c25cac76a1f')
 
     def test_each_jammy_modsecurity_pair_is_selected_by_exact_core_hash(self):
-        for selected_index in range(3):
+        for selected_index in range(4):
             with self.subTest(selected_index=selected_index), tempfile.TemporaryDirectory() as directory:
                 target = load_modsec()
                 candidates = (target.MODSEC_COMPATIBLE['ubuntu22'],) + target.MODSEC_PREVIOUS['ubuntu22']
@@ -323,9 +327,10 @@ class BundleFixture:
                     raise RuntimeError('backup core lacks policy support')
                 return (1,) if fixture.path('/usr/local/lsws/.cyberpanel-stock-recovery-policy').exists() else None
 
-            def authorize_recovered_jammy_controller(self):
+            def authorize_recovered_jammy_controller(self, candidate=None):
                 if fixture.failure == 'controller-authorization':
                     raise RuntimeError('injected controller authorization failure')
+                fixture.authorized_candidates = getattr(fixture, 'authorized_candidates', []) + [candidate]
                 self.authorized = True
 
             def prepare_state(self):
@@ -852,9 +857,16 @@ class BundleTransactionTests(unittest.TestCase):
             policy.write_bytes(b'CYBERPANEL_STOCK_RECOVERY_V1\nAUTO_SSL=disabled\n')
             policy.chmod(0o600)
             before = policy.read_bytes(), policy.stat()
+            config = binary_configs(ROOT / 'plogical/upgrade.py', 'Upgrade')['ubuntu22']
             self.assertTrue(f.call())
+            # The upgrade authorizes exactly the bundle it places.
+            self.assertEqual(f.authorized_candidates[-1],
+                             tuple(config['sha256'][kind] for kind in ('binary', 'module', 'modsec')))
             backup = next(f.path('/usr/local/lsws').glob('backup-*'))
             self.assertTrue(f.rollback(str(backup), f.core, f.module))
+            # The rollback authorizes the bundle read from its backups (this fixture's
+            # digest gives the configured core hash for every file).
+            self.assertEqual(f.authorized_candidates[-1], (config['sha256']['binary'],) * 3)
             self.assertEqual(policy.read_bytes(), before[0])
             for attr in ('st_ino', 'st_mode', 'st_uid', 'st_gid', 'st_nlink'):
                 self.assertEqual(getattr(policy.stat(), attr), getattr(before[1], attr))

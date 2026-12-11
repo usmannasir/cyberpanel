@@ -112,6 +112,38 @@ class RecoveredJammyControllerTests(unittest.TestCase):
             service.controller()
         self.assertIsNone(service.unit)
 
+    def test_post_quantum_bundle_is_recovered_and_exchanges_with_jammy_r1(self):
+        self.assertEqual(control.RECOVERED_JAMMY_PQ_BUNDLE[1:], control.RECOVERED_JAMMY_BUNDLE[1:])
+        self.hashes[b'jammy-pq core'] = control.RECOVERED_JAMMY_PQ_BUNDLE[0]
+        core = self.root / self.files[0]
+        r1_core = core.read_bytes()
+        # Upgrade: installed jammy-r1, candidate jammy-pq; either core is a complete bundle.
+        upgrade = control.OLSService(self.root)
+        upgrade.authorize_recovered_jammy_controller(control.RECOVERED_JAMMY_PQ_BUNDLE)
+        upgrade.controller()
+        core.write_bytes(b'jammy-pq core')
+        upgrade.controller()
+        self.assertTrue(upgrade.reviewed_bundle_complete())
+        # The installed jammy-pq bundle is recovered by itself, and a rollback may return to jammy-r1.
+        control.OLSService(self.root).authorize_recovered_jammy_controller()
+        rollback = control.OLSService(self.root)
+        rollback.authorize_recovered_jammy_controller(control.RECOVERED_JAMMY_BUNDLE)
+        core.write_bytes(r1_core)
+        rollback.controller()
+
+    def test_candidate_must_be_an_exact_recovered_bundle(self):
+        unknown = ('0' * 64,) + control.RECOVERED_JAMMY_BUNDLE[1:]
+        mixed = (control.RECOVERED_JAMMY_PQ_BUNDLE[0], '1' * 64, control.RECOVERED_JAMMY_BUNDLE[2])
+        for candidate in (unknown, mixed, control.RECOVERED_JAMMY_BUNDLE[:2]):
+            with self.subTest(candidate=candidate), \
+                    self.assertRaisesRegex(RuntimeError, 'exact recovered Jammy bundle'):
+                control.OLSService(self.root).authorize_recovered_jammy_controller(candidate)
+        service = control.OLSService(self.root)
+        service.authorize_recovered_jammy_controller(control.RECOVERED_JAMMY_PQ_BUNDLE)
+        (self.root / self.files[0]).write_bytes(b'neither recovered core')
+        with self.assertRaises(RuntimeError):
+            service.controller()
+
 
 @unittest.skipUnless(os.geteuid() == 0, 'requires root-owned policy fixture')
 class StockRecoveryPolicyTests(unittest.TestCase):
@@ -150,6 +182,31 @@ class StockRecoveryPolicyTests(unittest.TestCase):
         self.policy.unlink()
         with self.assertRaisesRegex(RuntimeError, 'appeared or disappeared'):
             self.service.verify_stock_recovery_policy()
+
+    def test_policy_accepts_both_policy_aware_jammy_cores(self):
+        self.assertEqual(control.RECOVERED_JAMMY_CORES, {
+            '863687f29a529d379224fe32115d9326028038dd2d38e5aac26ddb4bc5a3bf55',
+            '3cf1fa648c024f472e0c646544794a9d1b34dc44c7ed56697c1a4bd33ff7fa36'})
+        self.create_policy()
+        identity = self.service.verify_stock_recovery_policy()
+        for core in control.RECOVERED_JAMMY_CORES:
+            self.assertEqual(self.service.verify_stock_recovery_policy(core), identity)
+        with patch.object(control, 'digest', return_value=control.RECOVERED_JAMMY_PQ_BUNDLE[0]):
+            self.assertTrue(control.OLSService(self.root).verify_stock_recovery_policy())
+        with patch.object(control, 'digest', return_value='0' * 64), \
+                self.assertRaisesRegex(RuntimeError, 'does not support'):
+            control.OLSService(self.root).verify_stock_recovery_policy()
+
+    def test_bind_accepts_only_policy_aware_jammy_cores(self):
+        policy = Mock()
+        for core in control.RECOVERED_JAMMY_CORES:
+            control.OLSService(self.root).bind_recovery_policy(policy, 'vendor core', core)
+        with self.assertRaisesRegex(RuntimeError, 'pinned Jammy core'):
+            control.OLSService(self.root).bind_recovery_policy(policy, 'vendor core', '0' * 64)
+        with patch.object(control, 'jammy_platform', return_value=False), \
+                self.assertRaisesRegex(RuntimeError, 'pinned Jammy core'):
+            control.OLSService(self.root).bind_recovery_policy(policy, 'vendor core',
+                                                               control.RECOVERED_JAMMY_PQ_BUNDLE[0])
 
     def test_invalid_file_shapes_and_content_refuse(self):
         for mutation in ('permissions', 'owner', 'content', 'hardlink', 'symlink', 'fifo'):

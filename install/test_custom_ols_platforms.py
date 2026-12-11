@@ -127,7 +127,8 @@ class CustomOLSPlatformTests(unittest.TestCase):
                     self.assertEqual(detect() if static else detect(None), expected)
             configs = binary_configs(path, class_name)
             jammy = configs['ubuntu22']
-            self.assertEqual(jammy['url'], 'https://cyberpanel.net/openlitespeed-2.5.7-jammy-r1-x86_64-ubuntu')
+            self.assertEqual(jammy['url'], 'https://cyberpanel.net/openlitespeed-2.5.7-jammy-pq-x86_64-ubuntu')
+            self.assertEqual(jammy['sha256']['binary'], '3cf1fa648c024f472e0c646544794a9d1b34dc44c7ed56697c1a4bd33ff7fa36')
             self.assertNotEqual(jammy['sha256']['binary'], configs['ubuntu']['sha256']['binary'])
             for kind, url in (('module', 'module_url'), ('modsec', 'modsec_url')):
                 self.assertEqual(jammy[url], configs['ubuntu'][url])
