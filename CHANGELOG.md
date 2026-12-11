@@ -217,6 +217,20 @@ changing anything and leave one copy of each Python package in the panel.
   updates). Ubuntu 22.04 keeps its current core for now. Source:
   https://cyberpanel.net/openlitespeed-2.5.7-pq-source.tar.gz
 
+### Added later in build 22 (2026-12-11)
+- Post-quantum key exchange on Ubuntu 22.04: OpenLiteSpeed there now offers
+  X25519MLKEM768 (ML-KEM) for HTTPS over TLS 1.3, HTTP/2 and HTTP/3, as on
+  the other systems since 2026-12-10. Clients that offer it now agree on it;
+  other clients keep X25519 or P-256 as before. The core is the same Ubuntu
+  22.04 OpenLiteSpeed 2.5.7 sources rebuilt against BoringSSL 8b43ff0f
+  (2.5.7-jammy-pq); the CyberPanel module 2.7.7 and ModSecurity are
+  unchanged. Servers that recovered from a vendor OpenLiteSpeed package
+  update keep their recovery policy (native AutoSSL stays off), and a
+  rollback can still return to the previous Ubuntu 22.04 core. Fresh
+  installs get it, and existing servers on the next upgrade (command,
+  Version Management page or automatic updates). Source:
+  https://cyberpanel.net/openlitespeed-2.5.7-pq-source.tar.gz
+
 ## v3.0.21 (build 21) — 2026-11-25
 
 Upgrades from releases older than 3.0.8 no longer stop at the mail check, and
