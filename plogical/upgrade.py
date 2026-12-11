@@ -1590,8 +1590,9 @@ class Upgrade:
             # Paired security core 2.5.7 and unchanged paid module 2.7.7 release artifacts.
             # 2.5.7-pq (December 2026): the same 2.5.7 core sources rebuilt against BoringSSL
             # 8b43ff0f, which adds X25519MLKEM768 post-quantum key exchange; module and
-            # ModSecurity unchanged. Ubuntu 22.04 keeps jammy-r1: its stock-recovery policy
-            # pins that core (olsServiceControl.RECOVERED_JAMMY_BUNDLE, cyberpanel_upgrade.sh).
+            # ModSecurity unchanged. Ubuntu 22.04 gets 2.5.7-jammy-pq, the same rebuild of its
+            # own core; servers with the stock-recovery policy accept it and jammy-r1
+            # (olsServiceControl.RECOVERED_JAMMY_BUNDLES, cyberpanel_upgrade.sh).
             # Includes: PHPConfig API, Origin Header Forwarding, ReadApacheConf (with Portmap), Auto-SSL (ACME v2), ModSecurity ABI Compatibility
             # Core v2.5.1: HttpReq::getDocRoot NULL-vhost hardening — no module can crash the worker on unmatched-Host 4xx responses
             # The ABI marker prevents incompatible stock-core loading.
@@ -1622,10 +1623,10 @@ class Upgrade:
                         'sha256': {'binary': '404fcb6dfd57a203d29991025dbe775fec3698e94d62170ee90bb479ad527d2b',
                                    'module': '41ae567f45931691e34facf1914bf78bb95236d9f8b1ee75d455cbbc19ca6d8b',
                                    'modsec': '62e0feec6a3914e889750cef4e07942db21ba35c77ffa83c86f707e4d4463fbe'}},
-             'ubuntu22': {'url': 'https://cyberpanel.net/openlitespeed-2.5.7-jammy-r1-x86_64-ubuntu',
+             'ubuntu22': {'url': 'https://cyberpanel.net/openlitespeed-2.5.7-jammy-pq-x86_64-ubuntu',
                         'module_url': 'https://cyberpanel.net/cyberpanel_ols-2.7.7-x86_64-ubuntu.so',
                         'modsec_url': 'https://cyberpanel.net/mod_security-crs-scopes-x86_64-ubuntu.so',
-                        'sha256': {'binary': '863687f29a529d379224fe32115d9326028038dd2d38e5aac26ddb4bc5a3bf55',
+                        'sha256': {'binary': '3cf1fa648c024f472e0c646544794a9d1b34dc44c7ed56697c1a4bd33ff7fa36',
                                    'module': '41ae567f45931691e34facf1914bf78bb95236d9f8b1ee75d455cbbc19ca6d8b',
                                    'modsec': '62e0feec6a3914e889750cef4e07942db21ba35c77ffa83c86f707e4d4463fbe'}},
              'ubuntu26': {'url': 'https://cyberpanel.net/openlitespeed-2.5.7-crs-scopes-pq-x86_64-ubuntu',
@@ -1685,7 +1686,8 @@ class Upgrade:
                 policy = lifecycle.RecoveryPolicy(service.root)
                 service.bind_recovery_policy(policy, lifecycle.digest(service.binary),
                                              config['sha256']['binary'])
-            service.authorize_recovered_jammy_controller()
+            service.authorize_recovered_jammy_controller(
+                tuple(config['sha256'][kind] for kind in ('binary', 'module', 'modsec')))
             initial_state = service.prepare_state()
             # Keep the core and both modules on the same verified release, including
             # upgrades from installations that did not previously have ModSecurity.
@@ -1864,13 +1866,19 @@ class Upgrade:
                 lifecycle = load_ols_diagnostic_helper('olsServiceControl.py')
                 service = lifecycle.OLSService(os.path.dirname(os.path.dirname(binary_path)), unit=receipt.get('unit'))
                 policy = service.verify_stock_recovery_policy()
+                restore = None
                 if policy:
                     from pathlib import Path
                     backup_core = Path(backup_binary)
                     if backup_core.is_symlink() or not backup_core.is_file():
                         raise RuntimeError('Policy-aware rollback requires a regular core backup')
                     service.verify_stock_recovery_policy(lifecycle.digest(backup_core))
-                service.authorize_recovered_jammy_controller()
+                    # The recovered bundle this rollback puts back (jammy-r1 or jammy-pq).
+                    backups = [Path(backup_dir) / name for name in
+                               ('openlitespeed.backup', 'cyberpanel_ols.so.backup', 'mod_security.so.backup')]
+                    if all(path.is_file() and not path.is_symlink() for path in backups):
+                        restore = tuple(lifecycle.digest(path) for path in backups)
+                service.authorize_recovered_jammy_controller(restore)
                 originals = {}
                 if assets_module:
                     with open(os.path.join(receipt['backup_dir'], 'rollback.json')) as source:

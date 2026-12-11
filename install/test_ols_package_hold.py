@@ -131,18 +131,28 @@ if [ "$WAF_PACKAGE_STATUS" = "install ok installed" ] && ! grep -Fxq ols-modsecu
                 self.core.unlink()
 
     def test_policy_aware_jammy_core_keeps_policy_and_package_holds(self):
-        from plogical.olsServiceControl import RECOVERED_JAMMY_BUNDLE
+        from plogical.olsServiceControl import RECOVERED_JAMMY_BUNDLES
         self.release.write_text('ID=ubuntu\nVERSION_ID="22.04"\n')
         self.policy.write_bytes(b'CYBERPANEL_STOCK_RECOVERY_V1\nAUTO_SSL=disabled\n')
         self.policy.chmod(0o600)
         before = self.policy.read_bytes(), self.policy.stat()
-        result = self.run_upgrade(LEGACY_CORE_HASH=RECOVERED_JAMMY_BUNDLE[0])
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn('openlitespeed\n', self.holds.read_text())
-        self.assertIn('ols-modsecurity\n', self.holds.read_text())
-        self.assertEqual(self.policy.read_bytes(), before[0])
-        self.assertEqual(self.policy.stat().st_ino, before[1].st_ino)
-        self.assertEqual(self.policy.stat().st_mode, before[1].st_mode)
+        # jammy-r1 and jammy-pq both enforce the policy.
+        self.assertEqual(len(RECOVERED_JAMMY_BUNDLES), 2)
+        holds = self.holds.read_bytes()
+        for bundle in RECOVERED_JAMMY_BUNDLES:
+            with self.subTest(core=bundle[0]):
+                self.holds.write_bytes(holds)
+                result = self.run_upgrade(LEGACY_CORE_HASH=bundle[0])
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn('openlitespeed\n', self.holds.read_text())
+                self.assertIn('ols-modsecurity\n', self.holds.read_text())
+                self.assertEqual(self.policy.read_bytes(), before[0])
+                self.assertEqual(self.policy.stat().st_ino, before[1].st_ino)
+                self.assertEqual(self.policy.stat().st_mode, before[1].st_mode)
+        # Any other CyberPanel core beside the policy is still refused.
+        result = self.run_upgrade(LEGACY_CORE_HASH='0' * 64)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('cannot enforce the stock recovery policy', result.stdout)
 
     def test_recovery_policy_core_is_restricted_to_jammy(self):
         self.policy.write_bytes(b'CYBERPANEL_STOCK_RECOVERY_V1\nAUTO_SSL=disabled\n')

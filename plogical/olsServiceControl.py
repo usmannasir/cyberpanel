@@ -31,6 +31,17 @@ RECOVERED_JAMMY_BUNDLE = (
     '41ae567f45931691e34facf1914bf78bb95236d9f8b1ee75d455cbbc19ca6d8b',
     '62e0feec6a3914e889750cef4e07942db21ba35c77ffa83c86f707e4d4463fbe',
 )
+# 2.5.7-jammy-pq: the same Jammy core sources rebuilt against BoringSSL 8b43ff0f
+# (X25519MLKEM768 post-quantum key exchange). It enforces the same stock recovery
+# policy; module and ModSecurity are unchanged. A server with the policy may run
+# either exact bundle, so an upgrade can move to it and a rollback can return.
+RECOVERED_JAMMY_PQ_BUNDLE = (
+    '3cf1fa648c024f472e0c646544794a9d1b34dc44c7ed56697c1a4bd33ff7fa36',
+    RECOVERED_JAMMY_BUNDLE[1],
+    RECOVERED_JAMMY_BUNDLE[2],
+)
+RECOVERED_JAMMY_BUNDLES = (RECOVERED_JAMMY_BUNDLE, RECOVERED_JAMMY_PQ_BUNDLE)
+RECOVERED_JAMMY_CORES = frozenset(bundle[0] for bundle in RECOVERED_JAMMY_BUNDLES)
 RECOVERY_POLICY_NAME = '.cyberpanel-stock-recovery-policy'
 RECOVERY_POLICY_BYTES = b'CYBERPANEL_STOCK_RECOVERY_V1\nAUTO_SSL=disabled\n'
 RECOVERY_POLICY_DIAGNOSTIC = '[StockRecovery] Native AutoSSL remains inactive to preserve stock behavior'
@@ -486,7 +497,7 @@ class OLSService:
                 time.sleep(1)
 
     def bind_recovery_policy(self, policy, original_core, candidate_core):
-        if not jammy_platform() or candidate_core != RECOVERED_JAMMY_BUNDLE[0]:
+        if not jammy_platform() or candidate_core not in RECOVERED_JAMMY_CORES:
             raise RuntimeError('Stock recovery policy requires the pinned Jammy core')
         self._recovery_policy = (policy, original_core, candidate_core)
         policy.verify()
@@ -515,7 +526,7 @@ class OLSService:
             expected = digest(self.binary)
         else:
             expected = candidate_core_sha256
-        if not jammy_platform() or expected != RECOVERED_JAMMY_BUNDLE[0]:
+        if not jammy_platform() or expected not in RECOVERED_JAMMY_CORES:
             raise RuntimeError('Installed or candidate core does not support the stock recovery policy')
         self._observed_policy_identity = identity
         self._policy_checked = True
@@ -553,11 +564,14 @@ class OLSService:
         candidate = tuple(release_set(selected)[kind] for kind in ('binary', 'module', 'modsec'))
         self._bind_reviewed_controller(names, original, candidate)
 
-    def authorize_recovered_jammy_controller(self):
-        """Ordinary upgrades may retain the exact verified CRS recovery bundle.
+    def authorize_recovered_jammy_controller(self, candidate=None):
+        """Ordinary upgrades may keep or exchange the exact verified recovered bundles.
 
-        No stock grant, hash wildcard or package-name inference is used here.
-        This works when this helper is loaded alone from an upgrade staging tree.
+        The installed bundle and the candidate (what this transaction places, or a
+        rollback restores; by default the installed bundle) must each be exactly one
+        of RECOVERED_JAMMY_BUNDLES. No stock grant, hash wildcard or package-name
+        inference is used here. This works when this helper is loaded alone from an
+        upgrade staging tree.
         """
         if not self.reviewed_controller_requested():
             return
@@ -565,12 +579,15 @@ class OLSService:
         controller = self.root/'bin/lswsctrl.open'
         if (not jammy_platform() or controller.is_symlink() or not controller.is_file()
                 or digest(controller) != REVIEWED_JAMMY_CONTROLLER
-                or any((self.root/name).is_symlink() or not (self.root/name).is_file() for name in names)
-                or tuple(digest(self.root/name) for name in names) != RECOVERED_JAMMY_BUNDLE):
+                or any((self.root/name).is_symlink() or not (self.root/name).is_file() for name in names)):
+            raise RuntimeError('Reviewed controller requires the exact recovered Jammy bundle')
+        installed = tuple(digest(self.root/name) for name in names)
+        candidate = installed if candidate is None else tuple(candidate)
+        if installed not in RECOVERED_JAMMY_BUNDLES or candidate not in RECOVERED_JAMMY_BUNDLES:
             raise RuntimeError('Reviewed controller requires the exact recovered Jammy bundle')
         if self.verify_stock_recovery_policy() is None:
             raise RuntimeError('Reviewed recovered controller requires the stock recovery policy')
-        self._bind_reviewed_controller(names, RECOVERED_JAMMY_BUNDLE, RECOVERED_JAMMY_BUNDLE)
+        self._bind_reviewed_controller(names, installed, candidate)
 
     def reviewed_controller_identity(self):
         path = self.root/'bin/lswsctrl.open'
