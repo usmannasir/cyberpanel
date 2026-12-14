@@ -61,6 +61,8 @@ def verifyLogin(request):
                         user_Language = "bs"
                     elif language_selection == "Greek":
                         user_Language = "gr"
+                    elif language_selection == "Hungarian":
+                        user_Language = "hu"
                     elif language_selection == "Russian":
                         user_Language = "ru"
                     elif language_selection == "Turkish":

@@ -240,6 +240,7 @@ LANGUAGES = (
     ('ja', _('Japanese')),
     ('bs', _('Bosnian')),
     ('gr', _('Greek')),
+    ('hu', _('Hungarian')),
     ('ru', _('Russian')),
     ('tr', _('Turkish')),
     ('es', _('Spanish')),

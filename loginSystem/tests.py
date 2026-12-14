@@ -199,6 +199,38 @@ class LoginSessionRegressionTests(SimpleTestCase):
         finally:
             translation.deactivate()
 
+    @mock.patch('loginSystem.views.hashPassword.check_password', return_value=True)
+    @mock.patch('loginSystem.views.Administrator.objects.get')
+    def test_hungarian_cookie_survives_next_request(
+        self, administrator_get, unused_password_check
+    ):
+        from django.conf import settings
+        from django.http import HttpResponse
+        from django.middleware.locale import LocaleMiddleware
+        from django.utils import translation
+        from loginSystem.views import verifyLogin
+
+        administrator_get.return_value = self.admin()
+        request = self.request({
+            'username': 'admin', 'password': 'valid-password',
+            'languageSelection': 'Hungarian',
+        })
+        try:
+            response = verifyLogin(request)
+            self.assertEqual(1, json.loads(response.content)['loginStatus'])
+            self.assertEqual('hu', response.cookies[settings.LANGUAGE_COOKIE_NAME].value)
+            next_request = self.factory.get('/base/')
+            next_request.COOKIES[settings.LANGUAGE_COOKIE_NAME] = response.cookies[
+                settings.LANGUAGE_COOKIE_NAME
+            ].value
+            middleware = LocaleMiddleware(lambda unused: HttpResponse())
+            middleware.process_request(next_request)
+            self.assertEqual('hu', next_request.LANGUAGE_CODE)
+            self.assertEqual('Vezérlőpult', translation.gettext('Dashboard'))
+            self.assertEqual('Üdvözöljük újra', translation.gettext('Welcome back'))
+        finally:
+            translation.deactivate()
+
 
 class RegionalCatalogRegressionTests(SimpleTestCase):
 
@@ -208,7 +240,7 @@ class RegionalCatalogRegressionTests(SimpleTestCase):
         from django.utils.translation import to_locale
 
         locale_root = Path(__file__).resolve().parents[1] / 'locale'
-        for language in ('pt-br', 'ur-pk'):
+        for language in ('pt-br', 'ur-pk', 'hu'):
             with self.subTest(language=language):
                 expected = locale_root / to_locale(language) / 'LC_MESSAGES' / 'django.mo'
                 self.assertEqual(
