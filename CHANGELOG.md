@@ -231,6 +231,77 @@ changing anything and leave one copy of each Python package in the panel.
   Version Management page or automatic updates). Source:
   https://cyberpanel.net/openlitespeed-2.5.7-pq-source.tar.gz
 
+### Fixed later in build 22 (2026-12-14)
+- Scheduled backups to an SFTP destination, One-Click Backups included, no
+  longer delete backups that should be kept. With retention left at 0, which
+  the page describes as unlimited and which is the default, every run
+  removed all backup files older than one day; after a few failed nights no
+  backup was left on the destination. Retention 0 now removes nothing. With
+  a retention of N days, files older than N days are removed from the
+  schedule's own dated folders, and the folder that holds the newest backup
+  is always kept, so the latest set survives any number of failed nights.
+  The clean-up looked only in `cpbackups`; it now works in the path of the
+  job's destination, and leaves everything there that is not a dated backup
+  folder alone.
+- The same clean-up ran while the folder for the new backups was being
+  created and could remove it again; the archives of that night were then
+  written on top of each other into one file named like the date
+  (`12.13.2026_01-00-05`). The clean-up now finishes before the folder is
+  made, never touches the folder of the running job, and the job checks
+  that the folder exists before it uploads.
+- A destination that prints a notice when a command runs (a login banner or
+  a warning, with exit status 0) no longer ends the backup job with "Error
+  while creating directory on remote server". On destinations that accept
+  SFTP only, a backup path that starts with `/` is now created where it
+  says, not under the account's home folder.
+- A backup job with no websites selected, and "all sites" not turned on, no
+  longer connects, creates an empty folder and ends without a word every
+  night. The job's log now shows the error "No websites are selected for
+  this backup job", the administrator gets the failure email, and for a
+  One-Click Backup plan the failure notice is sent. A new schedule created
+  for a One-Click Backup destination starts with all sites turned on;
+  existing schedules are not changed.
+- Every archive was uploaded twice, and a failed upload went unnoticed. The
+  upload now goes by the real result of `scp`: the SFTP transfer is used
+  only when `scp` failed (its error is written to the log) or the
+  destination accepts SFTP only, and a connection that dropped while the
+  archive was built is opened again first. When an upload fails, the job's
+  log and the failure email say why, and the local archive is removed;
+  these used to pile up in `/home/<domain>/backup` until the disk was full.
+  The connection to the destination is kept alive during long backups and
+  closed when the job ends.
+- A backup that cannot start because the server has less free disk space
+  than the website uses now says so: "Not enough free disk space to create
+  this backup: ... MB free, the website uses ... MB". The reason was never
+  written, so the Create Backup page showed no reason and a scheduled job
+  logged only "Backup failed". The log of a scheduled job and its failure
+  email now carry the reason of a failed backup in general.
+- One backup job that fails early no longer stops the jobs after it: an
+  unreadable backup key (`/root/.ssh/cyberpanel`) or a missing
+  administrator email address ended the whole run. The job now gets an
+  error in its log and the next job starts.
+- The failure notice for One-Click Backups ("Backup Failed for ...") was
+  never sent: the check that looks for each website's archive after the job
+  stopped at its first log line. It now runs, and sends one notice per job
+  run that names every website without a backup, instead of one per
+  website. A website counts as backed up when its own archive
+  (`backup-<domain>-<date>.tar.gz`) was uploaded in this run and is in this
+  run's folder.
+- Manage Git, "Attach Existing Repo": with "Override Data" ticked, the
+  folder was deleted first and the repository cloned afterwards, so a
+  wrong repository name, a missing deploy key or an unreachable host left
+  the website with an empty folder, and the page still reported success.
+  The repository is now cloned beside the folder first. Only when the clone
+  worked is the existing folder renamed to
+  `<folder>.pre-git-<date>-<time>` (it is never deleted) and the clone put
+  in its place; the page says where the previous content was kept, and
+  when the clone fails the folder is left as it is and the page shows
+  git's error. The option, now labelled "Replace existing folder content",
+  asks for confirmation, and is refused for anything but a website's own
+  folder (`public_html` or a child domain's folder): the site's home
+  folder, mail storage and database folders can no longer be replaced.
+  Without the option a failed clone is now reported as a failure too.
+
 ## v3.0.21 (build 21) — 2026-11-25
 
 Upgrades from releases older than 3.0.8 no longer stop at the mail check, and
