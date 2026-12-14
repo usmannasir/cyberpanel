@@ -452,6 +452,39 @@ def backup_failure_detail(logged_error, returned=None):
     return ''
 
 
+def combined_failure_reason(domains, reasons, limit=1200):
+    """One short text with the reason for each failed website, for the notice.
+    Empty when the job knows no reason for any of them."""
+    lines = []
+    known = False
+    for domain in domains:
+        reason = reasons.get(domain) or ''
+        reason = ' '.join(reason.split())
+        if reason:
+            known = True
+        else:
+            reason = 'the backup file was not found on the remote server after the backup job completed.'
+        if len(reason) > 300:
+            reason = reason[:300].rstrip() + ' ...'
+        lines.append('%s: %s' % (domain, reason))
+    if not known:
+        return ''
+    text = '\n'.join(lines)
+    if len(text) > limit:
+        text = text[:limit].rstrip() + ' ...'
+    return text
+
+
+def remove_empty_remote_folder(sftp, path):
+    """Remove a folder if it is empty. Never recursive: SFTP refuses to remove
+    a folder that holds anything. True when the folder was removed."""
+    try:
+        sftp.rmdir(path)
+    except (IOError, OSError):
+        return False
+    return True
+
+
 def backup_failure_notice(domains, server_ip, reason=''):
     """Subject and message of the one notice a job run sends to the platform."""
     domains = list(domains)

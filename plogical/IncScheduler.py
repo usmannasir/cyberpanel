@@ -28,6 +28,7 @@ from plogical.normalBackupUtilities import (
     backup_failure_detail,
     backup_failure_notice,
     backup_job_has_sites,
+    combined_failure_reason,
     connect_backup_destination,
     domains_without_backup,
     move_local_backup_archive,
@@ -39,6 +40,7 @@ from plogical.normalBackupUtilities import (
     remote_command_was_refused,
     remote_folder_exists,
     remote_retention_find_commands,
+    remove_empty_remote_folder,
     run_upload_command,
     scp_upload_arguments,
     sftp_makedirs,
@@ -942,6 +944,7 @@ Automatic backup failed for %s on %s.
                     doit = 0
                     attemptedDomains = []
                     uploadedDomains = []
+                    failureReasons = {}
 
                     for site in websites:
 
@@ -984,6 +987,8 @@ Automatic backup failed for %s on %s.
                                                 message=('Backup failed for %s on %s. %s' % (
                                                     domain, time.strftime("%m.%d.%Y_%H-%M-%S"),
                                                     failureDetail)).strip()).save()
+
+                            failureReasons[domain] = failureDetail
 
                             # One website's failure, or an unreadable admin address, does not
                             # stop the websites and jobs after it.
@@ -1034,6 +1039,7 @@ Automatic backup failed for %s on %s.
 
                                 NormalBackupJobLogs(owner=backupjob, status=backupSchedule.ERROR,
                                                     message='Backup transfer failed for %s: %s' % (domain, uploadDetail)).save()
+                                failureReasons[domain] = 'Remote transfer failed: %s' % uploadDetail
                                 IncScheduler.sendBackupFailureEmail(
                                     domain,
                                     currentTime,
@@ -1098,13 +1104,40 @@ Automatic backup failed for %s on %s.
                             if missingDomains:
                                 logging.writeToFile(
                                     f'Backup NOT found for {", ".join(missingDomains)}, sending failure notification [IncScheduler.startNormalBackups]')
-                                IncScheduler.notifyOneClickBackupFailure(destinationConfig['username'], missingDomains)
+                                # The notice says why, as far as the job knows.
+                                IncScheduler.notifyOneClickBackupFailure(
+                                    destinationConfig['username'], missingDomains,
+                                    combined_failure_reason(missingDomains, failureReasons))
                             else:
                                 logging.writeToFile(
                                     f'Backups verified in {finalPath}, no notification needed [IncScheduler.startNormalBackups]')
                         except BaseException as msg:
                             logging.writeToFile(
                                 f'Error checking backup status: {str(msg)} [IncScheduler.startNormalBackups]')
+
+                    ### A run that uploaded nothing does not leave its empty dated folder on
+                    ### the destination. Only an empty folder goes; nothing is removed inside it.
+                    if not uploadedDomains:
+                        try:
+                            if not ssh_transport_is_active(ssh):
+                                connect_backup_destination(ssh, destinationConfig, private_key)
+                            try:
+                                sftp = ssh.open_sftp()
+                            except BaseException:
+                                sftp = None
+
+                            if sftp is not None:
+                                try:
+                                    remove_empty_remote_folder(sftp, finalPath)
+                                finally:
+                                    sftp.close()
+                            elif ssh_commands_supported:
+                                # rmdir removes an empty folder only
+                                stdin, stdout, stderr = ssh.exec_command(f'rmdir {finalPath}', timeout=10)
+                                stdout.channel.recv_exit_status()
+                        except BaseException as msg:
+                            logging.writeToFile(
+                                f'Could not remove the empty folder {finalPath}: {str(msg)} [IncScheduler.startNormalBackups]')
 
                     try:
                         ssh.close()

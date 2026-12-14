@@ -22,6 +22,7 @@ SOURCE = Path(__file__).with_name('IncScheduler.py')
 METHODS = ('startNormalBackups', 'notifyOneClickBackupFailure', 'sendBackupFailureEmail')
 HELPERS = (
     'backup_failure_detail', 'backup_failure_notice', 'backup_job_has_sites',
+    'combined_failure_reason', 'remove_empty_remote_folder',
     'connect_backup_destination', 'domains_without_backup', 'move_local_backup_archive',
     'normalize_backup_retention_days', 'prepare_local_backup_run', 'prune_expired_local_backup_runs',
     'prune_remote_backups', 'remote_backup_retention_days', 'remote_command_was_refused',
@@ -407,7 +408,14 @@ class RemoteBackupJobTests(unittest.TestCase):
         self.assertEqual(1, len(self.posts))
         self.assertEqual('Backup Failed for 2 websites on 192.0.2.1', self.posts[0][1]['subject'])
         self.assertIn('- a.example\n- b.example', self.posts[0][1]['message'])
+        # The notice gives each website's reason, and the standard text is not used.
+        self.assertIn('a.example: Remote transfer failed: scp exited with status 1: scp: write: '
+                      'Disk quota exceeded; SFTP upload failed: Failure', self.posts[0][1]['message'])
+        self.assertIn('b.example: Remote transfer failed: ', self.posts[0][1]['message'])
+        self.assertNotIn('was not found on the remote server', self.posts[0][1]['message'])
         self.assertTrue(self.clients[0].closed)
+        # Nothing was uploaded: the run's empty folder is gone again.
+        self.assertEqual([], self.run_folders())
 
     def test_dropped_connection_is_reopened_for_the_sftp_upload(self):
         self.scp_result = (255, 'Connection timed out')
@@ -434,6 +442,37 @@ class RemoteBackupJobTests(unittest.TestCase):
                          self.emails)
         self.assertEqual(1, len(self.posts))
         self.assertEqual('Backup Failed for b.example on 192.0.2.1', self.posts[0][1]['subject'])
+        self.assertIn('b.example: Not enough free disk space to create this backup. [2065][5009]',
+                      self.posts[0][1]['message'])
+        # One website was uploaded, so the run's folder stays.
+        self.assertEqual(1, len(self.run_folders()))
+
+    def test_run_without_any_upload_removes_its_empty_folder(self):
+        self.local_failures['a.example'] = 'failed'
+        earlier = run_folder(self.destination, '12.01.2026_01-00-00', 0)
+        self.run_jobs([self.job(sites=('a.example',))])
+        self.assertEqual([earlier], self.run_folders())
+        self.assertEqual(2, len(self.destination.children(earlier)))
+        self.assertFalse(any(kind == 'remove' for kind, _ in self.destination.events))
+
+    def test_folder_with_a_file_left_in_it_is_not_removed(self):
+        # The upload failed and its part-written file could not be removed.
+        self.scp_result = (1, 'scp: Connection closed')
+        real_run_scp = self.run_scp
+
+        def partial_upload(arguments):
+            remote = arguments[-1].split(':', 1)[1] + os.path.basename(arguments[-2])
+            self.destination.add_now(remote, 'file', 10)
+            self.destination.fail_on.add(remote)
+            return real_run_scp(arguments)
+        self.run_scp = partial_upload
+        self.destination.put_error = IOError('Failure')
+
+        self.run_jobs([self.job(sites=('a.example',))])
+
+        self.assertEqual(1, len(self.run_folders()))
+        self.assertEqual(1, len(self.destination.children(self.run_folders()[0])))
+        self.assertEqual(1, len(self.posts))
 
     def test_other_destinations_are_not_reported_to_the_platform(self):
         self.scp_result = (1, 'refused')
