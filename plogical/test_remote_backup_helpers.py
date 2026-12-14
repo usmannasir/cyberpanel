@@ -10,6 +10,7 @@ from plogical.normalBackupUtilities import (
     backup_failure_detail,
     backup_failure_notice,
     backup_job_has_sites,
+    combined_failure_reason,
     connect_backup_destination,
     domains_without_backup,
     prune_remote_backups,
@@ -17,6 +18,7 @@ from plogical.normalBackupUtilities import (
     remote_command_was_refused,
     remote_folder_exists,
     remote_retention_find_commands,
+    remove_empty_remote_folder,
     run_upload_command,
     scp_upload_arguments,
     sftp_makedirs,
@@ -536,6 +538,34 @@ class JobOutcomeTests(unittest.TestCase):
         self.assertEqual('Backup Failed on 192.0.2.1', subject)
         self.assertIn('No websites are selected.', message)
         self.assertNotIn('was not found on the remote server', message)
+
+    def test_notice_reason_names_each_website_and_stays_short(self):
+        reasons = {'a.example': 'Not enough free disk space to create this backup. [2065][5009]',
+                   'c.example': 'Remote transfer failed:\n ' + 'x' * 2000}
+        text = combined_failure_reason(['a.example', 'b.example', 'c.example'], reasons)
+        lines = text.split('\n')
+        self.assertEqual('a.example: Not enough free disk space to create this backup. [2065][5009]', lines[0])
+        self.assertEqual('b.example: the backup file was not found on the remote server after the '
+                         'backup job completed.', lines[1])
+        self.assertTrue(lines[2].startswith('c.example: Remote transfer failed: xxx'))
+        self.assertLessEqual(len(lines[2]), 320)
+        many = ['site%d.example' % number for number in range(100)]
+        self.assertLessEqual(len(combined_failure_reason(many, {'site0.example': 'failed'})), 1210)
+
+    def test_no_known_reason_leaves_the_notice_its_standard_text(self):
+        self.assertEqual('', combined_failure_reason(['a.example'], {}))
+        self.assertEqual('', combined_failure_reason(['a.example'], {'a.example': ' '}))
+        self.assertEqual('', combined_failure_reason([], {'a.example': 'failed'}))
+
+    def test_only_an_empty_folder_is_removed(self):
+        sftp = FakeSFTP()
+        empty = sftp.add('cpbackups/%s' % CURRENT_RUN, 'dir')
+        used = run_folder(sftp, '12.13.2026_01-00-00', 1)
+        self.assertTrue(remove_empty_remote_folder(sftp, empty))
+        self.assertFalse(remove_empty_remote_folder(sftp, used))
+        self.assertFalse(remove_empty_remote_folder(sftp, 'cpbackups/missing'))
+        self.assertNotIn(empty, sftp.tree)
+        self.assertEqual(2, len(sftp.children(used)))
 
 
 if __name__ == '__main__':
