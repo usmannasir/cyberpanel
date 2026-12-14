@@ -2524,8 +2524,17 @@ def submitBackupCreation(tempStoragePath, backupName, backupPath, backupDomain):
 
 
             if float(free_disk) <= float(DiskUsageOfSite):
-                command = f"echo 'Disk space exceeded the website size. [2065][5009]' > %s"
+                lowDiskMessage = ('Not enough free disk space to create this backup: %d MB free, '
+                                  'the website uses %d MB. [2065][5009]' % (
+                                      int(float(free_disk)), int(float(DiskUsageOfSite))))
+                logging.CyberCPLogFileWriter.writeToFile(
+                    '%s: %s [submitBackupCreation]' % (backupDomain, lowDiskMessage))
+                # The status file tells the backup page and the scheduled job why.
+                # The backup folder may not exist yet on a site never backed up.
+                command = 'mkdir -p %s' % shlex.quote(backupPath)
                 ProcessUtilities.executioner(command, website.externalApp)
+                command = 'echo %s > %s' % (shlex.quote(lowDiskMessage), shlex.quote(status))
+                ProcessUtilities.executioner(command, website.externalApp, True)
                 return 0
         except:
             pass
