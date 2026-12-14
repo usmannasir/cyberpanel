@@ -22,6 +22,7 @@ from plogical.normalBackupUtilities import (
     sftp_makedirs,
     ssh_transport_is_active,
     upload_backup_archive,
+    website_of_archive,
 )
 
 
@@ -165,6 +166,56 @@ class RemoteRetentionTests(unittest.TestCase):
         self.assertEqual(2, len(self.sftp.children(good)))
         self.assertNotIn('cpbackups/11.30.2026_01-00-00', self.sftp.tree)
 
+    def test_each_website_keeps_its_newest_archive_when_a_later_run_was_partial(self):
+        # An old complete set, then a night on which only one website was backed up.
+        complete = run_folder(self.sftp, '11.24.2026_01-00-00', 20, domains=('a.example', 'b.example'))
+        partial = run_folder(self.sftp, '12.04.2026_01-00-00', 10, domains=('a.example',))
+        old_a = '%s/backup-a.example-11.24.2026_01-00-00.tar.gz' % complete
+        old_b = '%s/backup-b.example-11.24.2026_01-00-00.tar.gz' % complete
+        new_a = '%s/backup-a.example-12.04.2026_01-00-00.tar.gz' % partial
+
+        result = self.prune(3)
+
+        self.assertEqual([old_a], result['removed_files'])
+        self.assertIn(old_b, self.sftp.tree)
+        self.assertIn(new_a, self.sftp.tree)
+        self.assertEqual(sorted([old_b, new_a]), result['kept_archives'])
+        # The old folder still holds a kept archive, so it stays.
+        self.assertEqual([], result['removed_folders'])
+        self.assertIn(complete, self.sftp.tree)
+        self.assertEqual([], result['errors'])
+
+    def test_an_empty_archive_does_not_take_a_websites_protection(self):
+        good = run_folder(self.sftp, '11.24.2026_01-00-00', 20, domains=('a.example',))
+        self.sftp.add('cpbackups/12.04.2026_01-00-00/backup-a.example-12.04.2026_01-00-00.tar.gz',
+                      'file', 10, size=0)
+        self.sftp.add('cpbackups/12.04.2026_01-00-00/backup-b.example-12.04.2026_01-00-00.tar.gz',
+                      'file', 10)
+
+        result = self.prune(3)
+
+        self.assertEqual(1, len(self.sftp.children(good)))
+        self.assertEqual(['cpbackups/12.04.2026_01-00-00/backup-a.example-12.04.2026_01-00-00.tar.gz'],
+                         result['removed_files'])
+
+    def test_other_files_are_kept_only_in_the_newest_folder(self):
+        older = run_folder(self.sftp, '11.24.2026_01-00-00', 20, domains=('a.example',))
+        newest = run_folder(self.sftp, '12.04.2026_01-00-00', 10, domains=('b.example',))
+        old_note = self.sftp.add('%s/notes.txt' % older, 'file', 20)
+        new_note = self.sftp.add('%s/notes.txt' % newest, 'file', 10)
+
+        result = self.prune(3)
+
+        self.assertEqual([old_note], result['removed_files'])
+        self.assertIn(new_note, self.sftp.tree)
+        self.assertEqual(1, len(self.sftp.children(older)))
+
+    def test_archive_names_give_the_website(self):
+        self.assertEqual('example.com', website_of_archive('backup-example.com-12.14.2026_01-00-05.tar.gz'))
+        self.assertEqual('my-site.example', website_of_archive('backup-my-site.example-12.14.2026_01-00-05.tar.gz'))
+        for name in ('notes.txt', 'backup-example.com.tar.gz', 'backup-example.com-12.14.2026.tar.gz', None):
+            self.assertIsNone(website_of_archive(name))
+
     def test_this_runs_folder_is_never_removed(self):
         current = self.sftp.add('cpbackups/%s' % CURRENT_RUN, 'dir', 2)
         run_folder(self.sftp, '12.13.2026_01-00-00', 1)
@@ -247,7 +298,7 @@ class RemoteRetentionTests(unittest.TestCase):
     def test_one_entry_failing_does_not_stop_the_rest(self):
         first = run_folder(self.sftp, '12.01.2026_01-00-00', 13, domains=('a.example',))
         second = run_folder(self.sftp, '12.02.2026_01-00-00', 12, domains=('b.example',))
-        run_folder(self.sftp, '12.13.2026_01-00-00', 1)
+        run_folder(self.sftp, '12.13.2026_01-00-00', 1, domains=('a.example', 'b.example'))
         stuck = '%s/backup-a.example-12.01.2026_01-00-00.tar.gz' % first
         self.sftp.fail_on.add(stuck)
         logged = []

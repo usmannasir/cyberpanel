@@ -118,6 +118,16 @@ def remote_backup_base(path):
     return normalized
 
 
+# An archive as the backup writes it: backup-<domain>-<MM.DD.YYYY_HH-MM-SS>.tar.gz
+WEBSITE_ARCHIVE_NAME = re.compile(r'^backup-(.+)-\d{2}\.\d{2}\.\d{4}_\d{2}-\d{2}-\d{2}\.tar\.gz$')
+
+
+def website_of_archive(name):
+    """The website a backup archive belongs to, or None for any other file."""
+    found = WEBSITE_ARCHIVE_NAME.match(name) if isinstance(name, str) else None
+    return found.group(1) if found else None
+
+
 def _is_backup_run_name(name):
     return isinstance(name, str) and BACKUP_RUN_NAME.fullmatch(name) is not None
 
@@ -128,12 +138,17 @@ def prune_remote_backups(sftp, base_path, retention_days, current_run=None, now=
     Only what the scheduler itself writes is looked at: the dated run folders
     directly in the base path, the files directly inside them, and stray files
     in the base path that carry a run name. Nothing is removed when retention
-    is 0 or invalid. The folder holding the newest backup file is never
-    touched, so the latest backup set survives any number of failed nights,
-    and neither is this run's folder. Symbolic links are never followed or
-    removed. A problem with one entry is recorded and the rest goes on.
+    is 0 or invalid. Every website's newest non-empty archive is kept whatever
+    its age and whichever run it is in, so a website's last backup survives
+    any number of failed nights, also when later runs backed up only other
+    websites. Files that are not a website's archive are kept while they are
+    in the folder with the newest file overall. This run's folder is never
+    touched, and a folder that still holds a file is not removed. Symbolic
+    links are never followed or removed. A problem with one entry is
+    recorded and the rest goes on.
     """
-    result = {'removed_files': [], 'removed_folders': [], 'errors': [], 'kept_newest': None}
+    result = {'removed_files': [], 'removed_folders': [], 'errors': [], 'kept_newest': None,
+              'kept_archives': []}
 
     def problem(message):
         result['errors'].append(message)
@@ -192,7 +207,7 @@ def prune_remote_backups(sftp, base_path, retention_days, current_run=None, now=
         elif stat.S_ISREG(mode):
             stray_files.append((path, entry))
 
-    # The run folder with the newest backup file stays whatever its age.
+    # The run folder with the newest backup file: other files in it stay.
     newest_run = None
     newest_time = None
     for wanted_non_empty in (True, False):
@@ -210,11 +225,29 @@ def prune_remote_backups(sftp, base_path, retention_days, current_run=None, now=
             break
     result['kept_newest'] = newest_run
 
+    # Every website keeps its newest non-empty archive, whatever its age and
+    # whichever run holds it: a later run that backed up only some websites
+    # must not cost the others their last backup.
+    newest_of_website = {}
     for run in runs:
-        if run['name'] == newest_run:
-            continue
+        for child in run['files']:
+            website = website_of_archive(child.filename)
+            modified = getattr(child, 'st_mtime', None)
+            if website is None or modified is None or not getattr(child, 'st_size', 0):
+                continue
+            if website not in newest_of_website or modified > newest_of_website[website][0]:
+                newest_of_website[website] = (modified, run['name'], child.filename)
+    protected = set((run_name, filename) for _, run_name, filename in newest_of_website.values())
+    result['kept_archives'] = sorted(
+        '%s/%s/%s' % (base, run_name, filename) for run_name, filename in protected)
+
+    for run in runs:
         removed_here = 0
         for child in run['files']:
+            if (run['name'], child.filename) in protected:
+                continue
+            if run['name'] == newest_run and website_of_archive(child.filename) is None:
+                continue
             modified = getattr(child, 'st_mtime', None)
             if modified is None or modified >= cutoff:
                 continue
@@ -259,7 +292,8 @@ def remote_retention_find_commands(base_path, retention_days, current_run=None):
     """Shell commands for destinations that take commands but not SFTP.
 
     Same scope as prune_remote_backups (dated run folders in the base path),
-    without the newest-set protection. Empty when retention is off.
+    without the protection of each website's newest archive: that needs the
+    listing SFTP gives. Empty when retention is off.
     """
     days = remote_backup_retention_days(retention_days)
     base = remote_backup_base(base_path)
