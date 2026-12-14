@@ -238,8 +238,9 @@ changing anything and leave one copy of each Python package in the panel.
   removed all backup files older than one day; after a few failed nights no
   backup was left on the destination. Retention 0 now removes nothing. With
   a retention of N days, files older than N days are removed from the
-  schedule's own dated folders, and the folder that holds the newest backup
-  is always kept, so the latest set survives any number of failed nights.
+  schedule's own dated folders, and the newest backup of every website is
+  always kept, whatever its age, so each website's last backup survives
+  any number of failed nights.
   The clean-up looked only in `cpbackups`; it now works in the path of the
   job's destination, and leaves everything there that is not a dated backup
   folder alone.
@@ -269,7 +270,8 @@ changing anything and leave one copy of each Python package in the panel.
   log and the failure email say why, and the local archive is removed;
   these used to pile up in `/home/<domain>/backup` until the disk was full.
   The connection to the destination is kept alive during long backups and
-  closed when the job ends.
+  closed when the job ends. A run that uploads nothing removes its empty
+  dated folder from the destination again.
 - A backup that cannot start because the server has less free disk space
   than the website uses now says so: "Not enough free disk space to create
   this backup: ... MB free, the website uses ... MB". The reason was never
@@ -286,7 +288,9 @@ changing anything and leave one copy of each Python package in the panel.
   run that names every website without a backup, instead of one per
   website. A website counts as backed up when its own archive
   (`backup-<domain>-<date>.tar.gz`) was uploaded in this run and is in this
-  run's folder.
+  run's folder. The notice gives the reason for each website as far as
+  the job knows it, for example not enough free disk space or why the
+  transfer failed.
 - Manage Git, "Attach Existing Repo": with "Override Data" ticked, the
   folder was deleted first and the repository cloned afterwards, so a
   wrong repository name, a missing deploy key or an unreachable host left
