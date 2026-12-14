@@ -1051,6 +1051,14 @@ class BackupManager:
             final_json = json.dumps(final_dic)
             return HttpResponse(final_json)
 
+    @staticmethod
+    def isOneClickDestination(destinationName):
+        try:
+            from IncBackups.models import OneClickBackups
+            return OneClickBackups.objects.filter(sftpUser=destinationName).exists()
+        except BaseException:
+            return False
+
     def submitBackupSchedule(self, userID=None, data=None):
         try:
             selectedAccount = data['selectedAccount']
@@ -1076,6 +1084,12 @@ class BackupManager:
                 existing_job.config = json.dumps(config)
                 existing_job.save()
             else:
+                # A new schedule on a One-Click Backup destination covers every
+                # website until websites are chosen for it. With none chosen it
+                # backed up nothing, night after night.
+                if BackupManager.isOneClickDestination(nbd.name):
+                    config[IncScheduler.allSites] = 'all'
+
                 # Create new job
                 nbj = NormalBackupJobs(owner=nbd, name=name, config=json.dumps(config))
                 nbj.save()
