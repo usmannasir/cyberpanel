@@ -40,6 +40,7 @@ from plogical.applicationInstaller import ApplicationInstaller
 from plogical import hashPassword, randomPassword
 from emailMarketing.emACL import emACL
 from plogical.processUtilities import ProcessUtilities
+from plogical.gitAttach import attach_repository, override_refusal
 from plogical.sshKeyUtilities import authorized_key_records
 from plogical.systemPassword import (
     consume_system_password_request,
@@ -203,6 +204,23 @@ class WebsiteManager:
         if row is None:
             raise ValueError('Invalid domain name.')
         return validate_stored_domain(row.domain)
+
+    @staticmethod
+    def runForStatus(command, user):
+        """Run one command as a website's user. Returns (1 or 0, output) from
+        the command's real exit status, which the privileged helper's own
+        answer does not carry."""
+        try:
+            import getpass
+            if getpass.getuser() == 'root':
+                result = ProcessUtilities.outputExecutioner(command, user, None, None, 1)
+                if not result:
+                    return 0, ''
+                return result[0], result[1] or ''
+            exitCode, output = ProcessUtilities.sendCommand(command, user, status=True)
+            return (1 if exitCode == 0 else 0), output or ''
+        except BaseException as msg:
+            return 0, str(msg)
 
     @staticmethod
     def gitCloneURL(host, username, repository):
@@ -6894,8 +6912,19 @@ StrictHostKeyChecking no
             self.externalApp = ACLManager.FetchExternalApp(self.domain)
 
             if self.overrideData:
-                command = 'rm -rf %s' % shlex.quote(self.folder)
-                ProcessUtilities.executioner(command, self.externalApp)
+                # Existing content is replaced only in the website's own folders;
+                # the site's home, mail storage and database folders are refused.
+                documentRoots = ['/home/%s/public_html' % self.masterDomain]
+                try:
+                    documentRoots.append(ChildDomains.objects.get(domain=self.domain).path)
+                except BaseException:
+                    pass
+
+                refusal = override_refusal(self.folder, self.masterDomain, documentRoots)
+                if refusal:
+                    data_ret = {'status': 0, 'error_message': refusal, 'commandStatus': refusal}
+                    json_data = json.dumps(data_ret)
+                    return HttpResponse(json_data)
 
             ## Set defauly key
 
@@ -6911,13 +6940,16 @@ StrictHostKeyChecking no
                 self.gitUsername,
                 self.gitReponame,
             )
-            command = 'git clone %s %s' % (
-                shlex.quote(cloneURL),
-                shlex.quote(self.folder),
-            )
-            commandStatus = ProcessUtilities.outputExecutioner(command, self.externalApp)
+            # The clone counts only when git says so and the result is a usable
+            # repository. When existing content is replaced, the clone is made
+            # beside the folder first and the folder is renamed, never deleted.
+            externalApp = self.externalApp
+            result = attach_repository(
+                self.folder, cloneURL, bool(self.overrideData),
+                lambda command: WebsiteManager.runForStatus(command, externalApp))
+            commandStatus = result['output']
 
-            if commandStatus.find('already exists') == -1 and commandStatus.find('Permission denied') == -1:
+            if result['status'] == 1:
 
                 # from filemanager.filemanager import FileManager
                 #
@@ -6936,18 +6968,17 @@ StrictHostKeyChecking no
                 )
                 ProcessUtilities.executioner(command, self.externalApp)
 
-                data_ret = {'status': 1, 'commandStatus': commandStatus}
+                if result['message']:
+                    commandStatus = '%s\n%s' % (commandStatus.rstrip('\n'), result['message'])
+
+                data_ret = {'status': 1, 'commandStatus': commandStatus, 'message': result['message']}
                 json_data = json.dumps(data_ret)
                 return HttpResponse(json_data)
 
             else:
 
-                # from filemanager.filemanager import FileManager
-                #
-                # fm = FileManager(None, None)
-                # fm.fixPermissions(self.masterDomain)
-
-                data_ret = {'status': 0, 'error_message': 'Failed to clone.', 'commandStatus': commandStatus}
+                data_ret = {'status': 0, 'error_message': result['error'],
+                            'commandStatus': commandStatus or result['error']}
                 json_data = json.dumps(data_ret)
                 return HttpResponse(json_data)
 

@@ -16561,6 +16561,14 @@ app.controller('manageGIT', function ($scope, $http, $timeout, $window) {
     };
 
     $scope.attachRepoGIT = function () {
+        if ($scope.overrideData) {
+            var attachFolder = $scope.folder;
+            if (!window.confirm('Replace the content of ' + attachFolder + ' with the repository?\n\n' +
+                'The current content is kept as ' + attachFolder + '.pre-git-<date>.')) {
+                return;
+            }
+        }
+
         $scope.cyberpanelLoading = false;
         $scope.commandStatus = "";
         $scope.statusBox = false;
@@ -16591,7 +16599,7 @@ app.controller('manageGIT', function ($scope, $http, $timeout, $window) {
             if (response.data.status === 1) {
                 new PNotify({
                     title: 'Success',
-                    text: 'Changes applied.',
+                    text: response.data.message ? response.data.message : 'Changes applied.',
                     type: 'success'
                 });
                 $scope.commandStatus = response.data.commandStatus;
