@@ -25,10 +25,25 @@ from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 from plogical.backupSchedule import backupSchedule
 from plogical.normalBackupUtilities import (
+    backup_failure_detail,
+    backup_failure_notice,
+    backup_job_has_sites,
+    connect_backup_destination,
+    domains_without_backup,
     move_local_backup_archive,
     normalize_backup_retention_days,
     prepare_local_backup_run,
     prune_expired_local_backup_runs,
+    prune_remote_backups,
+    remote_backup_retention_days,
+    remote_command_was_refused,
+    remote_folder_exists,
+    remote_retention_find_commands,
+    run_upload_command,
+    scp_upload_arguments,
+    sftp_makedirs,
+    ssh_transport_is_active,
+    upload_backup_archive,
 )
 from plogical.gdriveRefresh import drive_credentials
 import requests
@@ -90,6 +105,57 @@ Automatic backup failed for %s on %s.
             logging.SendEmail(sender, recipients, message)
         except BaseException as error:
             logging.writeToFile('Unable to send backup failure notification: %s' % str(error))
+
+    @staticmethod
+    def notifyOneClickBackupFailure(sftpUser, domains, reason=''):
+        """Tell the platform that a One-Click Backup job run failed, so the
+        customer is emailed. One call per job run; does nothing for other
+        destinations and never raises."""
+        try:
+            from IncBackups.models import OneClickBackups
+            from plogical.acl import ACLManager
+
+            try:
+                ocb = OneClickBackups.objects.get(sftpUser=sftpUser)
+            except BaseException:
+                return 0
+
+            serverIP = ACLManager.fetchIP()
+            subject, message = backup_failure_notice(domains, serverIP, reason)
+
+            url = 'https://platform.cyberpersons.com/Billing/BackupFailedNotify'
+            payload = {
+                'sub': ocb.subscription,
+                'subject': subject,
+                'message': message,
+                'sftpUser': ocb.sftpUser,
+                'serverIP': serverIP,
+                'status': 'failed'  # Critical: tells platform to send email
+            }
+            headers = {'Content-Type': 'application/json'}
+            label = ', '.join(domains) or 'the job'
+
+            response = requests.post(url, headers=headers, data=json.dumps(payload), timeout=30)
+
+            if response.status_code == 200:
+                response_data = response.json()
+                if response_data.get('status') == 1:
+                    logging.writeToFile(
+                        f'Failure notification sent successfully for {label} [IncScheduler.notifyOneClickBackupFailure]')
+                    return 1
+                logging.writeToFile(
+                    f'Failure notification API returned error for {label}: {response_data.get("error_message")} [IncScheduler.notifyOneClickBackupFailure]')
+            else:
+                logging.writeToFile(
+                    f'Failure notification API returned HTTP {response.status_code} for {label} [IncScheduler.notifyOneClickBackupFailure]')
+            return 0
+        except BaseException as error:
+            try:
+                logging.writeToFile(
+                    'Failed to send backup failure notification: %s [IncScheduler.notifyOneClickBackupFailure]' % str(error))
+            except BaseException:
+                pass
+            return 0
 
     @staticmethod
     def startBackup(type):
@@ -626,24 +692,15 @@ Automatic backup failed for %s on %s.
                         retValues = backupSchedule.createLocalBackup(domain, '/dev/null')
 
                         if retValues[0] == 0:
+                            failureDetail = backup_failure_detail(
+                                getattr(backupSchedule, 'lastError', ''), retValues[1])
                             NormalBackupJobLogs(owner=backupjob, status=backupSchedule.ERROR,
-                                                message='Backup failed for %s on %s.' % (
-                                                    domain, time.strftime("%m.%d.%Y_%H-%M-%S"))).save()
+                                                message=('Backup failed for %s on %s. %s' % (
+                                                    domain, time.strftime("%m.%d.%Y_%H-%M-%S"),
+                                                    failureDetail)).strip()).save()
 
-                            SUBJECT = "Automatic backup failed for %s on %s." % (domain, currentTime)
-                            adminEmailPath = '/home/cyberpanel/adminEmail'
-                            adminEmail = open(adminEmailPath, 'r').read().rstrip('\n')
-                            sender = 'root@%s' % (socket.gethostname())
-                            TO = [adminEmail]
-                            message = """\
-From: %s
-To: %s
-Subject: %s
-
-Automatic backup failed for %s on %s.
-""" % (sender, ", ".join(TO), SUBJECT, domain, currentTime)
-
-                            logging.SendEmail(sender, TO, message)
+                            # An unreadable admin address must not stop the websites and jobs after it.
+                            IncScheduler.sendBackupFailureEmail(domain, currentTime, failureDetail)
                         else:
                             backupPath = retValues[1] + ".tar.gz"
 
@@ -682,6 +739,25 @@ Automatic backup failed for %s on %s.
                     #               'ip'] + " mkdir -p %s" % (finalPath)
                     # subprocess.call(shlex.split(command))
 
+                    ### A job with no websites to back up says so, instead of connecting
+                    ### and leaving an empty folder on the destination every run.
+                    try:
+                        selectedSitesCount = backupjob.normalbackupsites_set.count()
+                    except BaseException:
+                        selectedSitesCount = 0
+
+                    if not backup_job_has_sites(jobConfig, selectedSitesCount):
+                        noSitesMessage = ('No websites are selected for this backup job, so nothing was backed up. '
+                                          'Add websites to the job, or turn on all sites for it.')
+                        NormalBackupJobLogs.objects.filter(owner=backupjob).delete()
+                        NormalBackupJobLogs(owner=backupjob, status=backupSchedule.ERROR,
+                                            message=noSitesMessage).save()
+                        IncScheduler.sendBackupFailureEmail(
+                            'backup job %s' % backupjob.name, currentTime, noSitesMessage)
+                        IncScheduler.notifyOneClickBackupFailure(
+                            destinationConfig.get('username'), [], noSitesMessage)
+                        continue
+
                     ### improved paramiko code
                     private_key_path = '/root/.ssh/cyberpanel'
 
@@ -689,12 +765,21 @@ Automatic backup failed for %s on %s.
                     ssh = paramiko.SSHClient()
                     ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
 
-                    # Load the private key
-                    private_key = paramiko.RSAKey.from_private_key_file(private_key_path)
-
-                    # Connect to the server using the private key
+                    # Load the private key. A key that cannot be read fails this job
+                    # only; the jobs after it still run.
                     try:
-                        ssh.connect(destinationConfig['ip'], port=int(destinationConfig['port']), username=destinationConfig['username'], pkey=private_key)
+                        private_key = paramiko.RSAKey.from_private_key_file(private_key_path)
+                    except BaseException as msg:
+                        NormalBackupJobLogs.objects.filter(owner=backupjob).delete()
+                        NormalBackupJobLogs(owner=backupjob, status=backupSchedule.ERROR,
+                                            message='Backup key %s could not be loaded: %s' % (
+                                                private_key_path, str(msg))).save()
+                        continue
+
+                    # Connect to the server using the private key; keepalives hold the
+                    # connection while the archives are built.
+                    try:
+                        connect_backup_destination(ssh, destinationConfig, private_key)
                     except BaseException as msg:
                         NormalBackupJobLogs(owner=backupjob, status=backupSchedule.INFO,
                                             message=f'Failed to make sftp connection {str(msg)}').save()
@@ -704,84 +789,109 @@ Automatic backup failed for %s on %s.
 
                     # Always try SSH commands first
                     ssh_commands_supported = True
-                    
-                    try:
-                        retentionDays = normalize_backup_retention_days(
-                            jobConfig.get(IncScheduler.retention, 0)
-                        )
-                        command = f'find cpbackups -type f -mtime +{retentionDays} -exec rm -f {{}} \\;'
-                        logging.writeToFile(command)
-                        ssh.exec_command(command)
-                        command = 'find cpbackups -type d -empty -delete'
-                        ssh.exec_command(command)
 
-                    except BaseException as msg:
-                        logging.writeToFile(f'Failed to delete old backups, Error {str(msg)}')
-                        pass
+                    ### Remove expired backups before the uploads, so a full destination gets
+                    ### room. Retention 0 keeps everything. The newest backup set and this
+                    ### run's folder are never removed, and the work is finished before the
+                    ### folder is created.
+                    retentionDays = remote_backup_retention_days(jobConfig.get(IncScheduler.retention, 0))
+
+                    if retentionDays > 0:
+                        try:
+                            try:
+                                sftp = ssh.open_sftp()
+                            except BaseException as msg:
+                                sftp = None
+                                logging.writeToFile(f'SFTP is not available on {destinationConfig["ip"]} for retention: {str(msg)}')
+
+                            if sftp is not None:
+                                try:
+                                    pruned = prune_remote_backups(
+                                        sftp, destinationConfig['path'], retentionDays, currentTime,
+                                        log=logging.writeToFile)
+                                finally:
+                                    sftp.close()
+                                logging.writeToFile(
+                                    'Backup retention (%s days) on %s: removed %s files and %s folders, kept newest set %s.' % (
+                                        retentionDays, destinationConfig['ip'], len(pruned['removed_files']),
+                                        len(pruned['removed_folders']), pruned['kept_newest']))
+                            else:
+                                for command in remote_retention_find_commands(
+                                        destinationConfig['path'], retentionDays, currentTime):
+                                    logging.writeToFile(command)
+                                    stdin, stdout, stderr = ssh.exec_command(command, timeout=600)
+                                    exit_status = stdout.channel.recv_exit_status()
+                                    if exit_status != 0:
+                                        logging.writeToFile(
+                                            'Backup retention command ended with status %s: %s' % (
+                                                exit_status, stderr.read().decode('utf-8', 'replace').strip()))
+                        except BaseException as msg:
+                            logging.writeToFile(f'Failed to delete old backups, Error {str(msg)}')
 
                     # Execute the command to create the remote directory
                     command = f'mkdir -p {finalPath}'
                     try:
                         stdin, stdout, stderr = ssh.exec_command(command, timeout=10)
-                        # Wait for the command to finish and check for any errors
+                        # Wait for the command to finish before anything uses the folder
                         exit_status = stdout.channel.recv_exit_status()
-                        error_message = stderr.read().decode('utf-8')
+                        error_message = stderr.read().decode('utf-8', 'replace')
                         print(error_message)
-                        
-                        # Check if command was rejected (SFTP-only server)
-                        if exit_status != 0 or "not allowed" in error_message.lower() or "channel closed" in error_message.lower():
+
+                        if remote_command_was_refused(exit_status, error_message):
+                            # Command rejected (SFTP-only server): the folder is made over SFTP below
                             ssh_commands_supported = False
                             logging.writeToFile(f'SSH command failed on {destinationConfig["ip"]}, falling back to pure SFTP mode')
-                            
-                            # Try creating directory via SFTP
-                            try:
-                                sftp = ssh.open_sftp()
-                                # Try to create the directory structure
-                                path_parts = finalPath.strip('/').split('/')
-                                current_path = ''
-                                for part in path_parts:
-                                    current_path = current_path + '/' + part if current_path else part
-                                    try:
-                                        sftp.stat(current_path)
-                                    except FileNotFoundError:
-                                        try:
-                                            sftp.mkdir(current_path)
-                                        except:
-                                            pass
-                                sftp.close()
-                            except BaseException as msg:
-                                logging.writeToFile(f'Failed to create directory via SFTP: {str(msg)}')
-                                pass
-                        elif error_message:
-                            NormalBackupJobLogs(owner=backupjob, status=backupSchedule.INFO,
-                                                message=f'Error while creating directory on remote server {error_message.strip()}').save()
-                            continue
-                        else:
-                            pass
+                        elif error_message.strip():
+                            # Exit status 0 with text on stderr (a banner, a warning) is not a failure
+                            logging.writeToFile(
+                                f'Creating {finalPath} on {destinationConfig["ip"]} printed: {error_message.strip()}')
                     except BaseException as msg:
                         # SSH command failed, try SFTP
                         ssh_commands_supported = False
                         logging.writeToFile(f'SSH command failed: {str(msg)}, falling back to pure SFTP mode')
-                        
-                        # Try creating directory via SFTP
+
+                    # Make sure the folder is really there, and create it over SFTP when
+                    # the command could not. Without SFTP the command's exit status decides.
+                    folderReady = ssh_commands_supported
+                    folderProblem = ''
+
+                    if not finalPath.startswith('~'):
                         try:
                             sftp = ssh.open_sftp()
-                            # Try to create the directory structure
-                            path_parts = finalPath.strip('/').split('/')
-                            current_path = ''
-                            for part in path_parts:
-                                current_path = current_path + '/' + part if current_path else part
-                                try:
-                                    sftp.stat(current_path)
-                                except FileNotFoundError:
-                                    try:
-                                        sftp.mkdir(current_path)
-                                    except:
-                                        pass
-                            sftp.close()
                         except BaseException as msg:
-                            logging.writeToFile(f'Failed to create directory via SFTP: {str(msg)}')
+                            sftp = None
+                            folderProblem = str(msg)
+
+                        if sftp is not None:
+                            try:
+                                if not remote_folder_exists(sftp, finalPath):
+                                    sftp_makedirs(sftp, finalPath)
+                                folderReady = remote_folder_exists(sftp, finalPath)
+                                if not folderReady:
+                                    folderProblem = 'it is not there after creating it'
+                            except BaseException as msg:
+                                folderReady = False
+                                folderProblem = str(msg)
+                            finally:
+                                try:
+                                    sftp.close()
+                                except BaseException:
+                                    pass
+
+                    if not folderReady:
+                        folderMessage = ('Backup folder %s could not be created on the destination: %s' % (
+                            finalPath, folderProblem or 'the command to create it failed')).strip()
+                        logging.writeToFile(folderMessage)
+                        NormalBackupJobLogs.objects.filter(owner=backupjob).delete()
+                        NormalBackupJobLogs(owner=backupjob, status=backupSchedule.ERROR,
+                                            message=folderMessage).save()
+                        IncScheduler.sendBackupFailureEmail(
+                            'backup job %s' % backupjob.name, currentTime, folderMessage)
+                        try:
+                            ssh.close()
+                        except BaseException:
                             pass
+                        continue
 
 
                     ### Check if an old job prematurely killed, then start from there.
@@ -830,6 +940,8 @@ Automatic backup failed for %s on %s.
                         websites = backupjob.normalbackupsites_set.all().order_by('domain__domain')
 
                     doit = 0
+                    attemptedDomains = []
+                    uploadedDomains = []
 
                     for site in websites:
 
@@ -862,63 +974,76 @@ Automatic backup failed for %s on %s.
                             else:
                                 continue
 
+                        attemptedDomains.append(domain)
                         retValues = backupSchedule.createLocalBackup(domain, '/dev/null')
 
                         if retValues[0] == 0:
+                            failureDetail = backup_failure_detail(
+                                getattr(backupSchedule, 'lastError', ''), retValues[1])
                             NormalBackupJobLogs(owner=backupjob, status=backupSchedule.ERROR,
-                                                message='Backup failed for %s on %s.' % (
-                                                    domain, time.strftime("%m.%d.%Y_%H-%M-%S"))).save()
+                                                message=('Backup failed for %s on %s. %s' % (
+                                                    domain, time.strftime("%m.%d.%Y_%H-%M-%S"),
+                                                    failureDetail)).strip()).save()
 
-                            SUBJECT = "Automatic backup failed for %s on %s." % (domain, currentTime)
-                            adminEmailPath = '/home/cyberpanel/adminEmail'
-                            adminEmail = open(adminEmailPath, 'r').read().rstrip('\n')
-                            sender = 'root@%s' % (socket.gethostname())
-                            TO = [adminEmail]
-                            message = """\
-From: %s
-To: %s
-Subject: %s
-Automatic backup failed for %s on %s.
-""" % (sender, ", ".join(TO), SUBJECT, domain, currentTime)
-
-                            logging.SendEmail(sender, TO, message)
+                            # One website's failure, or an unreadable admin address, does not
+                            # stop the websites and jobs after it.
+                            IncScheduler.sendBackupFailureEmail(domain, currentTime, failureDetail)
                         else:
                             backupPath = retValues[1] + ".tar.gz"
+                            remoteArchivePath = os.path.join(finalPath, os.path.basename(backupPath))
 
-                            # Always try scp first
-                            command = "scp -o StrictHostKeyChecking=no -P " + destinationConfig[
-                                'port'] + " -i /root/.ssh/cyberpanel " + backupPath + " " + destinationConfig[
-                                          'username'] + "@" + destinationConfig['ip'] + ":%s" % (finalPath)
-                            
-                            try:
-                                result = ProcessUtilities.executioner(command)
-                                # Check if scp failed (common with SFTP-only servers)
-                                if not ssh_commands_supported or result != 0:
-                                    raise Exception("SCP failed, trying SFTP")
-                            except:
-                                # If scp fails or SSH commands are not supported, use SFTP
-                                logging.writeToFile(f'SCP failed for {destinationConfig["ip"]}, falling back to SFTP transfer')
+                            def runSCP():
+                                return run_upload_command(
+                                    scp_upload_arguments(backupPath, destinationConfig, finalPath, private_key_path))
+
+                            def putOverSFTP():
+                                # The connection may have gone away while the archive was built or scp ran.
+                                if not ssh_transport_is_active(ssh):
+                                    connect_backup_destination(ssh, destinationConfig, private_key)
+                                sftp = ssh.open_sftp()
                                 try:
-                                    sftp = ssh.open_sftp()
-                                    remote_path = os.path.join(finalPath, os.path.basename(backupPath))
-                                    sftp.put(backupPath, remote_path)
+                                    sftp.put(backupPath, remoteArchivePath)
+                                finally:
                                     sftp.close()
-                                    logging.writeToFile(f'Successfully transferred {backupPath} to {remote_path} via SFTP')
-                                except BaseException as msg:
-                                    logging.writeToFile(f'Failed to transfer backup via SFTP: {str(msg)}')
-                                    NormalBackupJobLogs(owner=backupjob, status=backupSchedule.ERROR,
-                                                        message='Backup transfer failed for %s: %s' % (domain, str(msg))).save()
-                                    IncScheduler.sendBackupFailureEmail(
-                                        domain,
-                                        currentTime,
-                                        'Remote transfer failed: %s' % str(msg)
-                                    )
-                                    continue
 
+                            # scp first, by its real exit status; SFTP only when scp failed
+                            # or the destination takes no commands.
+                            uploaded, uploadMethod, uploadDetail = upload_backup_archive(
+                                runSCP, putOverSFTP, ssh_commands_supported, logging.writeToFile)
+
+                            # The local archive goes after a failed upload too; left behind,
+                            # they fill /home/<domain>/backup night after night.
                             try:
                                 os.remove(backupPath)
                             except:
                                 pass
+
+                            if not uploaded:
+                                logging.writeToFile(f'Failed to transfer backup for {domain}: {uploadDetail}')
+
+                                # A part-written archive must not pass for this website's newest backup.
+                                try:
+                                    if ssh_transport_is_active(ssh):
+                                        sftp = ssh.open_sftp()
+                                        try:
+                                            sftp.remove(remoteArchivePath)
+                                        finally:
+                                            sftp.close()
+                                except BaseException:
+                                    pass
+
+                                NormalBackupJobLogs(owner=backupjob, status=backupSchedule.ERROR,
+                                                    message='Backup transfer failed for %s: %s' % (domain, uploadDetail)).save()
+                                IncScheduler.sendBackupFailureEmail(
+                                    domain,
+                                    currentTime,
+                                    'Remote transfer failed: %s' % uploadDetail
+                                )
+                                continue
+
+                            uploadedDomains.append(domain)
+                            if uploadMethod == 'sftp':
+                                logging.writeToFile(f'Successfully transferred {backupPath} to {remoteArchivePath} via SFTP')
 
                             NormalBackupJobLogs(owner=backupjob, status=backupSchedule.INFO,
                                                 message='Backup completed for %s on %s.' % (
@@ -935,178 +1060,55 @@ Automatic backup failed for %s on %s.
                     backupjob.save()
 
 
-                    ### check if todays backups are fine
-
-                    from IncBackups.models import OneClickBackups
+                    ### One-Click Backup destinations: tell the platform, once per job run,
+                    ### which websites have no backup in this run's folder.
 
                     try:
+                        from IncBackups.models import OneClickBackups
+                        oneClickDestination = OneClickBackups.objects.filter(
+                            sftpUser=destinationConfig['username']).exists()
+                    except BaseException:
+                        oneClickDestination = False
 
-                        ocb = OneClickBackups.objects.get(sftpUser=destinationConfig['username'])
-                        from plogical.acl import ACLManager
-
-                        for site in websites:
-
-                            from datetime import datetime, timedelta
-                            import hashlib
-
-                            Yesterday = (datetime.now() - timedelta(days=1)).strftime("%m.%d.%Y")
-                            print(f'date of yesterday {Yesterday}')
-
+                    if oneClickDestination and attemptedDomains:
+                        try:
+                            remoteFiles = None
                             try:
-                                # Enhanced backup verification with multiple methods
-                                backup_found = False
-                                backup_file_path = None
-                                file_size = 0
+                                if not ssh_transport_is_active(ssh):
+                                    connect_backup_destination(ssh, destinationConfig, private_key)
+                                sftp = ssh.open_sftp()
+                                try:
+                                    remoteFiles = dict(
+                                        (item.filename, item.st_size) for item in sftp.listdir_attr(finalPath))
+                                finally:
+                                    sftp.close()
+                            except BaseException as msg:
+                                logging.writeToFile(
+                                    f'Could not list {finalPath} to verify the backups: {str(msg)} [IncScheduler.startNormalBackups]')
 
-                                if actualDomain:
-                                    check_domain = site.domain
-                                else:
-                                    check_domain = site.domain.domain
+                            # A website is fine when this run uploaded its archive and the
+                            # archive is there. When the folder cannot be read, this run's
+                            # own upload results decide.
+                            missingDomains = [item for item in attemptedDomains if item not in uploadedDomains]
+                            if remoteFiles is not None:
+                                for item in domains_without_backup(attemptedDomains, remoteFiles):
+                                    if item not in missingDomains:
+                                        missingDomains.append(item)
 
-                                # Method 1 & 3: Use timestamp-based filename and filter to only today's backup directory
-                                # Expected filename format: backup-{domain}-{timestamp}.tar.gz
-                                # Where timestamp from line 515: currentTime = time.strftime("%m.%d.%Y_%H-%M-%S")
+                            if missingDomains:
+                                logging.writeToFile(
+                                    f'Backup NOT found for {", ".join(missingDomains)}, sending failure notification [IncScheduler.startNormalBackups]')
+                                IncScheduler.notifyOneClickBackupFailure(destinationConfig['username'], missingDomains)
+                            else:
+                                logging.writeToFile(
+                                    f'Backups verified in {finalPath}, no notification needed [IncScheduler.startNormalBackups]')
+                        except BaseException as msg:
+                            logging.writeToFile(
+                                f'Error checking backup status: {str(msg)} [IncScheduler.startNormalBackups]')
 
-                                # Method 3: Only search within today's backup directory (finalPath already contains today's timestamp)
-                                if ssh_commands_supported:
-                                    # Use find command to search for backup files with domain name in today's directory
-                                    # -size +1k filters files larger than 1KB (Method 2: size validation)
-                                    command = f"find {finalPath} -name '*{check_domain}*.tar.gz' -type f -size +1k 2>/dev/null"
-
-                                    try:
-                                        stdin, stdout, stderr = ssh.exec_command(command, timeout=15)
-                                        matching_files = stdout.read().decode().strip().splitlines()
-
-                                        if matching_files:
-                                            # Found backup file(s), verify the first one
-                                            backup_file_path = matching_files[0]
-
-                                            # Method 2: Get and validate file size
-                                            try:
-                                                size_command = f"stat -c%s '{backup_file_path}' 2>/dev/null || stat -f%z '{backup_file_path}' 2>/dev/null"
-                                                stdin, stdout, stderr = ssh.exec_command(size_command, timeout=10)
-                                                file_size = int(stdout.read().decode().strip())
-
-                                                # Require at least 1KB for valid backup
-                                                if file_size >= 1024:
-                                                    backup_found = True
-                                                    logging.CyberCPLogFileWriter.writeToFile(
-                                                        f'Backup verified for {check_domain}: {backup_file_path} ({file_size} bytes) [IncScheduler.startNormalBackups]'
-                                                    )
-
-                                                    # Method 5: Optional checksum verification for additional integrity check
-                                                    # Only do checksum if we have the local backup file for comparison
-                                                    # This is optional and adds extra verification
-                                                    try:
-                                                        # Calculate remote checksum
-                                                        checksum_command = f"sha256sum '{backup_file_path}' 2>/dev/null | awk '{{print $1}}'"
-                                                        stdin, stdout, stderr = ssh.exec_command(checksum_command, timeout=60)
-                                                        remote_checksum = stdout.read().decode().strip()
-
-                                                        if remote_checksum and len(remote_checksum) == 64:  # Valid SHA256 length
-                                                            logging.CyberCPLogFileWriter.writeToFile(
-                                                                f'Backup checksum verified for {check_domain}: {remote_checksum[:16]}... [IncScheduler.startNormalBackups]'
-                                                            )
-                                                    except:
-                                                        # Checksum verification is optional, don't fail if it doesn't work
-                                                        pass
-                                                else:
-                                                    logging.CyberCPLogFileWriter.writeToFile(
-                                                        f'Backup file too small for {check_domain}: {backup_file_path} ({file_size} bytes, minimum 1KB required) [IncScheduler.startNormalBackups]'
-                                                    )
-                                            except Exception as size_err:
-                                                # If we can't get size but file exists, still consider it found
-                                                backup_found = True
-                                                logging.CyberCPLogFileWriter.writeToFile(
-                                                    f'Backup found for {check_domain}: {backup_file_path} (size check failed: {str(size_err)}) [IncScheduler.startNormalBackups]'
-                                                )
-                                    except Exception as find_err:
-                                        logging.CyberCPLogFileWriter.writeToFile(f'SSH find command failed: {str(find_err)}, falling back to SFTP [IncScheduler.startNormalBackups]')
-
-                                # Fallback to SFTP if SSH commands not supported or failed
-                                if not backup_found:
-                                    try:
-                                        sftp = ssh.open_sftp()
-
-                                        # List files in today's backup directory only (Method 3)
-                                        try:
-                                            files = sftp.listdir(finalPath)
-                                        except FileNotFoundError:
-                                            logging.CyberCPLogFileWriter.writeToFile(f'Backup directory not found: {finalPath} [IncScheduler.startNormalBackups]')
-                                            files = []
-
-                                        # Check each file for domain match and validate
-                                        for f in files:
-                                            # Method 1: Check if domain is in filename and it's a tar.gz
-                                            if check_domain in f and f.endswith('.tar.gz'):
-                                                file_path = f"{finalPath}/{f}"
-
-                                                try:
-                                                    # Method 2: Validate file size
-                                                    file_stat = sftp.stat(file_path)
-                                                    file_size = file_stat.st_size
-
-                                                    if file_size >= 1024:  # At least 1KB
-                                                        backup_found = True
-                                                        backup_file_path = file_path
-                                                        logging.CyberCPLogFileWriter.writeToFile(
-                                                            f'Backup verified for {check_domain} via SFTP: {file_path} ({file_size} bytes) [IncScheduler.startNormalBackups]'
-                                                        )
-                                                        break
-                                                    else:
-                                                        logging.CyberCPLogFileWriter.writeToFile(
-                                                            f'Backup file too small for {check_domain}: {file_path} ({file_size} bytes) [IncScheduler.startNormalBackups]'
-                                                        )
-                                                except Exception as stat_err:
-                                                    logging.CyberCPLogFileWriter.writeToFile(f'Failed to stat file {file_path}: {str(stat_err)} [IncScheduler.startNormalBackups]')
-
-                                        sftp.close()
-                                    except Exception as sftp_err:
-                                        logging.CyberCPLogFileWriter.writeToFile(f'SFTP verification failed: {str(sftp_err)} [IncScheduler.startNormalBackups]')
-
-                                # Only send notification if backup was NOT found (backup failed)
-                                if not backup_found:
-                                    logging.CyberCPLogFileWriter.writeToFile(f'Backup NOT found for {check_domain}, sending failure notification [IncScheduler.startNormalBackups]')
-
-                                    import requests
-
-                                    # Define the URL of the endpoint
-                                    url = 'https://platform.cyberpersons.com/Billing/BackupFailedNotify'
-
-                                    # Define the payload to send in the POST request
-                                    payload = {
-                                        'sub': ocb.subscription,
-                                        'subject': f'Backup Failed for {check_domain} on {ACLManager.fetchIP()}',
-                                        'message': f'Hi,\n\nFailed to create backup for {check_domain} on {ACLManager.fetchIP()}.\n\nBackup was scheduled but the backup file was not found on the remote server after the backup job completed.\n\nPlease check your server logs for more details or contact support at: https://platform.cyberpersons.com\n\nThank you.',
-                                        'sftpUser': ocb.sftpUser,
-                                        'serverIP': ACLManager.fetchIP(),
-                                        'status': 'failed'  # Critical: tells platform to send email
-                                    }
-
-                                    # Convert the payload to JSON format
-                                    headers = {'Content-Type': 'application/json'}
-
-                                    try:
-                                        # Make the POST request with timeout
-                                        response = requests.post(url, headers=headers, data=json.dumps(payload), timeout=30)
-
-                                        if response.status_code == 200:
-                                            response_data = response.json()
-                                            if response_data.get('status') == 1:
-                                                logging.CyberCPLogFileWriter.writeToFile(f'Failure notification sent successfully for {check_domain} [IncScheduler.startNormalBackups]')
-                                            else:
-                                                logging.CyberCPLogFileWriter.writeToFile(f'Failure notification API returned error for {check_domain}: {response_data.get("error_message")} [IncScheduler.startNormalBackups]')
-                                        else:
-                                            logging.CyberCPLogFileWriter.writeToFile(f'Failure notification API returned HTTP {response.status_code} for {check_domain} [IncScheduler.startNormalBackups]')
-                                    except requests.exceptions.RequestException as e:
-                                        logging.CyberCPLogFileWriter.writeToFile(f'Failed to send backup failure notification for {check_domain}: {str(e)} [IncScheduler.startNormalBackups]')
-                                else:
-                                    logging.CyberCPLogFileWriter.writeToFile(f'Backup verified successful for {check_domain}, no notification needed [IncScheduler.startNormalBackups]')
-
-                            except Exception as msg:
-                                logging.CyberCPLogFileWriter.writeToFile(f'Error checking backup status for site: {str(msg)} [IncScheduler.startNormalBackups]')
-
-                    except:
+                    try:
+                        ssh.close()
+                    except BaseException:
                         pass
 
 
