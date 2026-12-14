@@ -29,10 +29,14 @@ class backupSchedule:
     ERROR = 1
     backupLog = ''
     runningPath = '/home/cyberpanel/remoteBackupPID'
+    # The last error createLocalBackup logged, for callers that report why.
+    lastError = ''
     WORKER_GONE_MAX_CHECKS = 90
 
     @staticmethod
     def remoteBackupLogging(fileName, message, status = 0):
+        if status == backupSchedule.ERROR:
+            backupSchedule.lastError = message
         try:
             file = open(fileName,'a')
             file.writelines("[" + time.strftime("%m.%d.%Y_%H-%M-%S") + "] "+ message + "\n")
@@ -76,6 +80,7 @@ class backupSchedule:
 
     @staticmethod
     def createLocalBackup(virtualHost, backupLogPath):
+        backupSchedule.lastError = ''
         try:
 
             backupSchedule.remoteBackupLogging(backupLogPath, "Starting local backup for: " + virtualHost)
@@ -236,6 +241,17 @@ class backupSchedule:
 
                             backupSchedule.remoteBackupLogging(backupLogPath, "Backup Completed for: " + virtualHost)
                             return 1, tempStoragePath
+                        elif status.find("[5009]") > -1:
+                            # The backup stopped before its worker started (for example
+                            # not enough free disk space) and left its reason. Report it
+                            # now and clear the markers so the next backup can run.
+                            backupSchedule.removeBackupMarkers(statusPath, backupFileNamePath, pid)
+                            command = 'rm -rf %s' % (tempStoragePath)
+                            ProcessUtilities.normalExecutioner(command)
+                            backupSchedule.remoteBackupLogging(backupLogPath,
+                                                               "Local backup creating failed for %s, Error message: %s" % (
+                                                               virtualHost, status.strip()), backupSchedule.ERROR)
+                            return 0, tempStoragePath
                         elif os.path.exists(schedulerPath):
 
                             if os.path.exists('/usr/local/CyberCP/debug'):
