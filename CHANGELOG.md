@@ -306,6 +306,17 @@ changing anything and leave one copy of each Python package in the panel.
   folder, mail storage and database folders can no longer be replaced.
   Without the option a failed clone is now reported as a failure too.
 
+### Fixed later in build 22 (2026-12-15)
+- WordPress Manager, "WP Cron" (Disable built-in WordPress cron): the tick
+  box did nothing. Ticking it answered "Invalid setting type" and changed
+  nothing in `wp-config.php`, and the page never showed the box as ticked,
+  even on a site whose built-in cron was already turned off. Ticking the
+  box now writes `define( 'DISABLE_WP_CRON', true );` to the site's
+  `wp-config.php` and unticking it writes `false`, and the page shows the
+  site's real state, however the line is spaced or quoted. The box only
+  sets this constant. A site with the built-in cron turned off needs a
+  system cron job that calls `wp-cron.php`, or its scheduled tasks stop.
+
 ## v3.0.21 (build 21) — 2026-11-25
 
 Upgrades from releases older than 3.0.8 no longer stop at the mail check, and
