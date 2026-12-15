@@ -1063,7 +1063,8 @@ class WebsiteManager:
             #### Check WP cron
             command = "sudo -u %s cat %s/wp-config.php" % (Vhuser, wpsite.path)
             stdout = str(ProcessUtilities.outputExecutioner(command) or '')
-            if stdout.find("'DISABLE_WP_CRON', 'true'") > -1:
+            from plogical.wpCronSetting import wp_cron_disabled
+            if wp_cron_disabled(stdout):
                 wpcron = 1
             else:
                 wpcron = 0
@@ -2279,6 +2280,9 @@ Require valid-user
                         os.unlink(plugin_archive)
                 command = 'sudo -u %s %s -d error_reporting=0 /usr/bin/wp plugin activate cyberedge-cache --skip-plugins --skip-themes --path=%s' % (
                     shlex.quote(Vhuser), shlex.quote(FinalPHPPath), shlex.quote(wpsite.path))
+            elif setting == 'wpcron':
+                from plogical.wpCronSetting import wp_cron_command
+                command = wp_cron_command(Vhuser, FinalPHPPath, wpsite.path, value)
             else:
                 resp = {'status': 0, 'error_message': 'Invalid setting type'}
                 if data.get('legacy_response'):
