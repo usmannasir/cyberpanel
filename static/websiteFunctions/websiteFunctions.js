@@ -621,7 +621,7 @@ app.controller('WPsiteHome', function ($scope, $http, $timeout, $compile, $windo
                     $('#maintenanceMode').prop('checked', true);
                 }
                 if (response.data.ret_data.wpcron === 1) {
-                    $('#wpcron').prop('checked', true);
+                    $('#Wpcron').prop('checked', true);
                 }
                 if (response.data.ret_data.passwordprotection == 1) {
                     var dc = '<input type="checkbox" checked ng-click="UpdateWPSettings(\'PasswordProtection\')" class="custom-control-input" id="passwdprotection"><label class="custom-control-label" for="passwdprotection"></label>';
@@ -3987,7 +3987,7 @@ app.controller('WPsiteHome', function ($scope, $http, $timeout, $compile, $windo
                     $('#maintenanceMode').prop('checked', true);
                 }
                 if (response.data.ret_data.wpcron === 1) {
-                    $('#wpcron').prop('checked', true);
+                    $('#Wpcron').prop('checked', true);
                 }
                 if (response.data.ret_data.passwordprotection == 1) {
                     var dc = '<input type="checkbox" checked ng-click="UpdateWPSettings(\'PasswordProtection\')" class="custom-control-input" id="passwdprotection"><label class="custom-control-label" for="passwdprotection"></label>';
@@ -7777,7 +7777,7 @@ app.controller('WPsiteHome', function ($scope, $http, $timeout, $compile, $windo
                     $('#maintenanceMode').prop('checked', true);
                 }
                 if (response.data.ret_data.wpcron === 1) {
-                    $('#wpcron').prop('checked', true);
+                    $('#Wpcron').prop('checked', true);
                 }
                 if (response.data.ret_data.passwordprotection == 1) {
                     var dc = '<input type="checkbox" checked ng-click="UpdateWPSettings(\'PasswordProtection\')" class="custom-control-input" id="passwdprotection"><label class="custom-control-label" for="passwdprotection"></label>';
