@@ -52,7 +52,7 @@ from cyberpanel_version import (
     backup_uses_full_directory_layout,
 )
 from plogical.backupIntegrity import safe_extract, backup_command_error
-from plogical.backupMetadata import backup_includes_mail_domain
+from plogical.backupMetadata import backup_includes_mail_domain, backup_uses_apache
 from plogical.backupExcludes import rsync_exclude_arguments
 from managePHP.phpConfig import stored_php_selection
 from plogical.backupMetadataBuilder import (
@@ -1060,13 +1060,17 @@ class backupUtilities:
                                         "IP": ACLManager.GetServerIP()
                                     }
 
-                                    import requests
-                                    response = requests.post(url, data=json.dumps(data))
-                                    Status = response.json()['status']
+                                    # As for the main website below: only a
+                                    # child domain on Apache needs the add-on.
+                                    childConfPathinBKUPApache = completPath + '/' + domain + '.apache.conf'
+                                    Status = 0
+                                    if backup_uses_apache(childConfPathinBKUP, childConfPathinBKUPApache):
+                                        import requests
+                                        response = requests.post(url, data=json.dumps(data), timeout=(10, 60))
+                                        Status = response.json()['status']
 
                                     if (Status == 1):
 
-                                        childConfPathinBKUPApache = completPath + '/' + domain + '.apache.conf'
                                         tempStatusPath = '/home/cyberpanel/fakePath'
 
                                         if os.path.exists(ProcessUtilities.debugPath):
@@ -1343,12 +1347,18 @@ class backupUtilities:
                         "IP": ACLManager.GetServerIP()
                     }
 
-                    import requests
-                    response = requests.post(url, data=json.dumps(data))
-                    Status = response.json()['status']
+                    # Only a website on Apache needs the add-on. Asking for every
+                    # website made each restore depend on the licence service:
+                    # on a server that cannot reach it the restore stopped here,
+                    # before the ownership of the restored files was set.
+                    confPathApache = completPath + '/apache.conf'
+                    Status = 0
+                    if backup_uses_apache(confPathMainSite, confPathApache):
+                        import requests
+                        response = requests.post(url, data=json.dumps(data), timeout=(10, 60))
+                        Status = response.json()['status']
 
                     if (Status == 1):
-                        confPathApache = completPath + '/apache.conf'
 
                         if os.path.exists(ProcessUtilities.debugPath):
                             logging.CyberCPLogFileWriter.writeToFile(f'Conf path of apache for main site {masterDomain} in backup is {confPathApache}')

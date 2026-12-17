@@ -2359,7 +2359,7 @@ Require valid-user
                 }
 
                 import requests
-                response = requests.post(url, data=json.dumps(domain_data))
+                response = requests.post(url, data=json.dumps(domain_data), timeout=(3.05, 60))
                 domain_status = response.json()['status']
 
                 if domain_status == 0:
@@ -2549,7 +2549,7 @@ Require valid-user
                 }
 
                 import requests
-                response = requests.post(url, data=json.dumps(domain_data))
+                response = requests.post(url, data=json.dumps(domain_data), timeout=(3.05, 60))
                 domain_status = response.json()['status']
 
                 if domain_status == 0:
@@ -3041,7 +3041,7 @@ Require valid-user
                 }
 
                 import requests
-                response = requests.post(url, data=json.dumps(domain_data))
+                response = requests.post(url, data=json.dumps(domain_data), timeout=(3.05, 60))
 
             currentACL = ACLManager.loadedACL(userID)
             if ACLManager.currentContextPermission(currentACL, 'deleteWebsite') == 0:
@@ -3108,7 +3108,7 @@ Require valid-user
                 }
 
                 import requests
-                response = requests.post(url, data=json.dumps(domain_data))
+                response = requests.post(url, data=json.dumps(domain_data), timeout=(3.05, 60))
 
             currentACL = ACLManager.loadedACL(userID)
             admin = Administrator.objects.get(pk=userID)
@@ -3512,20 +3512,10 @@ Require valid-user
             else:
                 Data['ftp'] = 0
 
-            # Add-on check logic (copied from sshAccess)
-            url = "https://platform.cyberpersons.com/CyberpanelAdOns/Adonpermission"
-            addon_data = {
-                "name": "all",
-                "IP": ACLManager.GetServerIP()
-            }
-            import requests
-            import json
-            try:
-                response = requests.post(url, data=json.dumps(addon_data))
-                Status = response.json().get('status', 0)
-            except Exception:
-                Status = 0
-            Data['has_addons'] = bool((Status == 1) or ProcessUtilities.decideServer() == ProcessUtilities.ent)
+            # The shared check gives up after a few seconds. Without a limit this
+            # page waited for minutes on a server that cannot reach the licence
+            # service.
+            Data['has_addons'] = ACLManager.CheckForPremFeature('all') == 1
 
             # SSL check (self-signed logic)
             cert_path = '/etc/letsencrypt/live/%s/fullchain.pem' % (self.domain)

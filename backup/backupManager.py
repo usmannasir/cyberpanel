@@ -2217,7 +2217,7 @@ class BackupManager:
         url = 'https://platform.cyberpersons.com/Billing/FetchBackupPlans'
 
         try:
-            response = requests.get(url)
+            response = requests.get(url, timeout=(3.05, 10))
             response.raise_for_status()  # Check if the request was successful
             data['plans'] = response.json()  # Convert the response to a Python dictionary
         except requests.exceptions.HTTPError as http_err:
