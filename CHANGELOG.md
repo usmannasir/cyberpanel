@@ -343,6 +343,17 @@ changing anything and leave one copy of each Python package in the panel.
 - The update does not change your existing websites. If one of them still has
   the CyberEdge Cache plugin, you can delete it in WordPress under "Plugins".
 
+### Fixed later in build 22 (2026-12-18)
+- On a server that cannot reach our licence service, for example because of a
+  network problem at the provider, a website's own page and the "One-Click
+  Backups" page took more than two minutes to open. They now open within
+  seconds.
+- On such a server, restoring a website from a backup stopped with an error,
+  and the restored website did not work because its files belonged to the
+  wrong user. A restore no longer needs the licence service, except for a
+  website that ran on Apache, which needs the paid add-on. Such a restore now
+  reports the problem within seconds.
+
 ## v3.0.21 (build 21) — 2026-11-25
 
 Upgrades from releases older than 3.0.8 no longer stop at the mail check, and
