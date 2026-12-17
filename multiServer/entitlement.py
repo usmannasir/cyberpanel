@@ -40,7 +40,8 @@ import time
 from urllib.parse import urlencode
 
 URL = 'https://platform.cyberpersons.com/CyberpanelAdOns/Adonpermission'
-ORDER_PAGE = 'https://platform.cyberpersons.com/order/multi-server/'
+# The page a person opens; the licence question above stays on the address servers use.
+ORDER_PAGE = 'https://cyberpanel.net/order/multi-server/'
 FEATURE = 'multi-server'
 ADDRESS_FILE = '/etc/cyberpanel/machineIP'
 YES_SECONDS = 60

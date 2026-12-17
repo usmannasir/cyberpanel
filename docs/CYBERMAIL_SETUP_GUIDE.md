@@ -2,7 +2,7 @@
 
 **Feature**: CyberMail Email Delivery Integration
 **CyberPanel Version**: 2.4.5+
-**Platform**: https://platform.cyberpersons.com
+**Platform**: https://cyberpanel.net
 **Last Updated**: 2026-03-06
 
 ---
@@ -168,7 +168,7 @@ After connecting, the dashboard provides five tabs:
 | **Professional** | $90/mo | 500,000 | Dedicated IPs, custom DKIM, webhooks |
 | **Enterprise** | $299/mo | 2,000,000 | SLA guarantee, account manager, custom limits |
 
-Upgrade at: https://platform.cyberpersons.com
+Upgrade at: https://cyberpanel.net/email/billing/pricing/
 
 ---
 

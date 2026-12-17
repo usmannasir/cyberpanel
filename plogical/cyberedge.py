@@ -11,7 +11,7 @@ from urllib.request import urlopen
 PLUGIN_VERSION = '0.4.8'
 PLUGIN_URL = 'https://github.com/usmannasir/cyberedge-cache/releases/download/v0.4.8/cyberedge-cache-0.4.8-e14ab90.zip'
 PLUGIN_SHA256 = '2d72c63cf9ba1d51bf0774ed50b9ac16c92ec24987b7341507946ec281b46986'
-PLATFORM_START_URL = 'https://platform.cyberpersons.com/edge/get-started/'
+PLATFORM_START_URL = 'https://cyberpanel.net/edge/get-started/'
 MAX_PLUGIN_BYTES = 10 * 1024 * 1024
 
 

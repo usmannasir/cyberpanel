@@ -136,7 +136,7 @@ The dashboard shows a progress bar of your monthly email usage:
 | **Webhooks** | No | No | Yes | Yes |
 | **SLA** | — | — | — | 99.9% |
 
-To upgrade, visit the CyberMail platform at https://platform.cyberpersons.com
+To upgrade, visit the CyberMail platform at https://cyberpanel.net/email/billing/pricing/
 
 ---
 
@@ -184,5 +184,5 @@ A: Yes, a promotional banner appears on email-related pages (Webmail, Mail Funct
 ## Support
 
 - **CyberPanel Issues**: https://github.com/usmannasir/cyberpanel/issues
-- **CyberMail Platform**: https://platform.cyberpersons.com
+- **CyberMail Platform**: https://cyberpanel.net/email/
 - **Email Deliverability Help**: Check your domain at https://www.mail-tester.com
