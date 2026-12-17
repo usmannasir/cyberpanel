@@ -317,6 +317,18 @@ changing anything and leave one copy of each Python package in the panel.
   sets this constant. A site with the built-in cron turned off needs a
   system cron job that calls `wp-cron.php`, or its scheduled tasks stop.
 
+### Changed later in build 22 (2026-12-17)
+- Links that open our website from the panel now go straight to
+  `https://cyberpanel.net` instead of the older
+  `https://platform.cyberpersons.com` address: "Connect", the Roundcube and
+  Multi-Server order pages, the mail test on the Create Email page, "Upgrade
+  Plan" in Email Delivery, and the support address in the notice about a
+  failed backup. "Upgrade Plan" opened a page that did not exist.
+- Nothing has to be changed on your server. The older address keeps
+  working, and the addresses the server itself calls (licences, email
+  delivery, backups) are the same as before, so firewall rules stay as they
+  are.
+
 ## v3.0.21 (build 21) — 2026-11-25
 
 Upgrades from releases older than 3.0.8 no longer stop at the mail check, and
