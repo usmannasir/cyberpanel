@@ -497,7 +497,7 @@ Automatic backup failed for %s on %s.
                     }
 
                     import requests
-                    response = requests.post(url, data=json.dumps(data))
+                    response = requests.post(url, data=json.dumps(data), timeout=(10, 60))
                     Status = response.json()['status']
 
                     if (Status == 1) or ProcessUtilities.decideServer() == ProcessUtilities.ent:
