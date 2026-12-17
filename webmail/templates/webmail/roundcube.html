@@ -22,12 +22,12 @@
             <div class="col-sm-6">
                 <h4>{% trans "Roundcube standalone — $99 lifetime" %}</h4>
                 <p>{% trans "A one-time payment for the Roundcube integration, available separately from the premium add-ons plan." %}</p>
-                <p><a class="btn btn-primary" href="https://platform.cyberpersons.com/order/roundcube/" target="_blank" rel="noopener noreferrer">{% trans "Buy Roundcube — $99 lifetime" %}</a></p>
+                <p><a class="btn btn-primary" href="https://cyberpanel.net/order/roundcube/" target="_blank" rel="noopener noreferrer">{% trans "Buy Roundcube — $99 lifetime" %}</a></p>
             </div>
         </div>
         {% if not roundcube_entitled %}
         <div class="alert alert-info">{% trans "Activate your Roundcube standalone license or premium plan for this server to install and use Roundcube. If you have just purchased access, refresh this page shortly." %}
-            <a href="https://platform.cyberpersons.com/" target="_blank" rel="noopener noreferrer">{% trans "Manage your license" %}</a></div>
+            <a href="https://cyberpanel.net/platform/" target="_blank" rel="noopener noreferrer">{% trans "Manage your license" %}</a></div>
         {% endif %}
         <div role="status" aria-live="polite" class="alert alert-info" id="roundcube-status">{{ message }}</div>
         <p><strong>{% trans "Installed version:" %}</strong> <span id="roundcube-version">{{ version|default:"—" }}</span> · <strong>{% trans "Available version:" %}</strong> {{ available_version }}</p>

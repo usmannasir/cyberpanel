@@ -1016,7 +1016,7 @@
                                 </div>
                                 <button type="button" class="btn btn-primary btn-sm" ng-if="!cyberedge.installed || !cyberedge.active" ng-click="InstallCyberEdge()">Install &amp; activate</button>
                                 <a class="btn btn-primary btn-sm" ng-if="cyberedge.active" target="_blank" rel="noopener" href="{% url 'AutoLogin' %}?id={{ wpsite.id }}&amp;next=cyberedge"><span ng-if="!cyberedge.connected">Connect</span><span ng-if="cyberedge.connected">Manage cache</span></a>
-                                <a class="btn btn-default btn-sm" ng-if="cyberedge.connected && cyberedge.routeState !== 'active'" target="_blank" rel="noopener" href="https://platform.cyberpersons.com/edge/">Resume activation</a>
+                                <a class="btn btn-default btn-sm" ng-if="cyberedge.connected && cyberedge.routeState !== 'active'" target="_blank" rel="noopener" href="https://cyberpanel.net/edge/">Resume activation</a>
                             </div>
                         </div>
                         <div class="setting-item">

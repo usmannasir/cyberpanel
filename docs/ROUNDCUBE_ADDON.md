@@ -22,10 +22,10 @@ The management page provides distinct purchase links:
 
 - **$169 lifetime premium plan:** <https://cyberpanel.net/cyberpanel-addons>.
 - **$99 standalone Roundcube lifetime license:**
-  <https://platform.cyberpersons.com/order/roundcube/>.
+  <https://cyberpanel.net/order/roundcube/>.
 
 License management uses the existing platform account at
-<https://platform.cyberpersons.com/>. The standalone order route is owned by the
+<https://cyberpanel.net/platform/>. The standalone order route is owned by the
 platform; the existing in-panel premium pricing page uses a platform-managed
 Stripe pricing table. Products, payments and fulfillment are outside this
 repository.

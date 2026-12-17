@@ -190,7 +190,7 @@ VPS customers hosted with participating providers receive free security scans:
 
 2. **Support Channels**
    - CyberPanel Forums: https://community.cyberpanel.net
-   - Support Ticket: https://platform.cyberpersons.com
+   - Support Ticket: https://cyberpanel.net/support
 
 ## Best Practices
 

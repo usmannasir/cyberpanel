@@ -502,5 +502,5 @@ def backup_failure_notice(domains, server_ip, reason=''):
         reason = ('Backup was scheduled but the backup file was not found on the remote server '
                   'after the backup job completed.')
     message = ('Hi,\n\n%s\n\n%s\n\nPlease check your server logs for more details or contact '
-               'support at: https://platform.cyberpersons.com\n\nThank you.' % (opening, reason))
+               'support at: https://cyberpanel.net/support\n\nThank you.' % (opening, reason))
     return subject, message

@@ -28,7 +28,7 @@ The CyberPanel Cloud Platform API allows you to programmatically manage your VPS
 
 ### Quick Start
 
-1. Create an API key at https://platform.cyberpersons.com/api-keys/
+1. Create an API key at https://cyberpanel.net/api-keys
 2. Copy your key (shown only once)
 3. Include it in the `Authorization` header:
    ```
@@ -1230,8 +1230,8 @@ Verify the signature by computing HMAC-SHA256 of the request body using your sec
 
 ## Support
 
-- **Documentation:** https://platform.cyberpersons.com/api-keys/
-- **Support Tickets:** https://platform.cyberpersons.com/support/
+- **Documentation:** https://cyberpanel.net/api-keys
+- **Support Tickets:** https://cyberpanel.net/support
 - **Email:** help@cyberpanel.net
 
 ---
