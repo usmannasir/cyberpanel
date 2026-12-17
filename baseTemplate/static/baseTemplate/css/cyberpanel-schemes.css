@@ -591,10 +591,3 @@ html.cp-evergreen.cp-auth[data-color-scheme]:not([data-color-scheme="evergreen"]
 html.cp-evergreen.cp-auth[data-color-scheme]:not([data-color-scheme="evergreen"]) .col-login-left > .row:first-child > .text-center::after { border-color: var(--cp-action-hover); box-shadow: 0 7px 0 var(--cp-action-hover); }
 html.cp-evergreen.cp-auth[data-color-scheme]:not([data-color-scheme="evergreen"]) :is(.btn-login, .wm-login-btn) { background: var(--cp-action) !important; border-color: var(--cp-action) !important; color: var(--cp-action-text) !important; }
 html.cp-evergreen[data-color-scheme]:not([data-color-scheme="evergreen"]):is(.cp-auth,.cp-filemanager,.cp-fileeditor) :is(.btn-login,.wm-login-btn,.btn-primary,.btn-success,.btn-light):hover { background: var(--cp-action-hover) !important; border-color: var(--cp-action-hover) !important; color: var(--cp-action-text) !important; }
-
-/* Keep shared promotional content readable on narrow screens. */
-@media (max-width: 767px) {
-    #cyberedge-panel-promo { flex-direction: column; align-items: stretch !important; margin-left: 12px !important; margin-right: 12px !important; }
-    #cyberedge-panel-promo > div { min-width: 0; width: 100%; }
-    #cyberedge-panel-promo > div:last-child { flex-wrap: wrap; justify-content: flex-start; }
-}

@@ -987,7 +987,6 @@ class FailedInstallationTests(Harness):
         self.install_status = os.path.join(self.temp.name, 'install')
         self.failing = None
         self.ran = []
-        plugin = os.path.join(self.temp.name, 'plugin.zip')
         missing = type('DoesNotExist', (Exception,), {})
         children = mock.Mock(DoesNotExist=missing)
         children.objects.get.side_effect = missing()
@@ -1001,8 +1000,7 @@ class FailedInstallationTests(Harness):
             ChildDomains=children, Databases=self.databases, mysqlUtilities=self.mysql, subprocess=subprocess,
             PHPManager=NS(getPHPString=lambda selection: '83'),
             os=NS(path=NS(isfile=lambda path: True, exists=lambda path: False), devnull=os.devnull,
-                  unlink=lambda path: None),
-            download_verified_plugin=lambda: plugin)
+                  unlink=lambda path: None))
         for name in ('build_wordpress_core_install_command', 'wrap_wordpress_site_shell_script',
                      'build_wordpress_config_command', 'build_wordpress_config_password_command',
                      'build_wordpress_site_install_command'):
