@@ -329,6 +329,20 @@ changing anything and leave one copy of each Python package in the panel.
   delivery, backups) are the same as before, so firewall rules stay as they
   are.
 
+### Removed later in build 22 (2026-12-17)
+- CyberEdge, our page delivery service, was closed on 8 December 2026, so
+  the panel no longer offers it. The "Get CyberEdge" box at the top of the
+  panel, the CyberEdge buttons in the website and WordPress lists, and the
+  CyberEdge section on a WordPress site's page are gone.
+- New WordPress sites come with the LiteSpeed Cache plugin again, as they
+  did before September. The CyberEdge Cache plugin they received in between
+  does not cache pages without the closed service.
+- The "LSCache" switch is back on a WordPress site's page. Switching it on
+  also installs the plugin when the site does not have it, so that is all
+  you need to do for a site created since September.
+- The update does not change your existing websites. If one of them still has
+  the CyberEdge Cache plugin, you can delete it in WordPress under "Plugins".
+
 ## v3.0.21 (build 21) — 2026-11-25
 
 Upgrades from releases older than 3.0.8 no longer stop at the mail check, and
