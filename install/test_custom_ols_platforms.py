@@ -160,7 +160,7 @@ class CustomOLSPlatformTests(unittest.TestCase):
             with self.subTest(path=path.name):
                 config = binary_configs(path, class_name)['rhel10']
                 self.assertTrue(config['url'].endswith('openlitespeed-2.5.7-pq-x86_64-rhel10'))
-                self.assertTrue(config['module_url'].endswith('cyberpanel_ols-2.7.7-x86_64-rhel10.so'))
+                self.assertTrue(config['module_url'].endswith('cyberpanel_ols-2.7.8-x86_64-rhel10.so'))
                 self.assertTrue(config['modsec_url'].endswith('mod_security-2.5.6-x86_64-rhel10.so'))
                 self.assertEqual(set(config['sha256']), {'binary', 'module', 'modsec'})
                 for checksum in config['sha256'].values():
@@ -195,7 +195,7 @@ class CustomOLSPlatformTests(unittest.TestCase):
                     'openlitespeed-2.5.7-crs-scopes-pq-x86_64-ubuntu'
                 ))
                 self.assertTrue(config['module_url'].endswith(
-                    'cyberpanel_ols-2.7.7-x86_64-ubuntu.so'
+                    'cyberpanel_ols-2.7.8-x86_64-ubuntu.so'
                 ))
                 self.assertTrue(config['modsec_url'].endswith(
                     'mod_security-crs-scopes-x86_64-ubuntu26.so'
@@ -206,14 +206,14 @@ class CustomOLSPlatformTests(unittest.TestCase):
     def test_install_and_upgrade_use_the_same_release(self):
         expected = {
             self.install_path: {
-                'rhel8': ('2.5.7-pq', '2.7.7'),
-                'rhel9': ('2.5.7-crs-scopes-pq', '2.7.7'),
-                'ubuntu': ('2.5.7-crs-scopes-pq', '2.7.7'),
+                'rhel8': ('2.5.7-pq', '2.7.8'),
+                'rhel9': ('2.5.7-crs-scopes-pq', '2.7.8'),
+                'ubuntu': ('2.5.7-crs-scopes-pq', '2.7.8'),
             },
             self.upgrade_path: {
-                'rhel8': ('2.5.7-pq', '2.7.7'),
-                'rhel9': ('2.5.7-crs-scopes-pq', '2.7.7'),
-                'ubuntu': ('2.5.7-crs-scopes-pq', '2.7.7'),
+                'rhel8': ('2.5.7-pq', '2.7.8'),
+                'rhel9': ('2.5.7-crs-scopes-pq', '2.7.8'),
+                'ubuntu': ('2.5.7-crs-scopes-pq', '2.7.8'),
             },
         }
 

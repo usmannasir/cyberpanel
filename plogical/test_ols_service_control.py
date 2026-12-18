@@ -131,6 +131,50 @@ class RecoveredJammyControllerTests(unittest.TestCase):
         core.write_bytes(r1_core)
         rollback.controller()
 
+    def test_module_278_bundle_is_recovered_and_exchanges_with_both_earlier_bundles(self):
+        new = control.RECOVERED_JAMMY_PQ_278_BUNDLE
+        self.assertEqual((new[0], new[2]), (control.RECOVERED_JAMMY_PQ_BUNDLE[0],
+                                            control.RECOVERED_JAMMY_PQ_BUNDLE[2]))
+        self.assertEqual(new[1], 'fbaed61e46f327e98d78c58e58bf0ee1abed7cf7f4863ac884de033536ddcc7f')
+        self.assertEqual(control.RECOVERED_JAMMY_BUNDLES[-1], new)
+        self.hashes[b'jammy-pq core'] = new[0]
+        self.hashes[b'module 2.7.8'] = new[1]
+        core, module = self.root / self.files[0], self.root / self.files[1]
+        r1_core, old_module = core.read_bytes(), module.read_bytes()
+        for start in (r1_core, b'jammy-pq core'):
+            with self.subTest(start=start):
+                core.write_bytes(start)
+                module.write_bytes(old_module)
+                # Upgrade: the stop sees the installed bundle, the start the new one.
+                upgrade = control.OLSService(self.root)
+                upgrade.authorize_recovered_jammy_controller(new)
+                upgrade.controller()
+                core.write_bytes(b'jammy-pq core')
+                module.write_bytes(b'module 2.7.8')
+                upgrade.controller()
+                self.assertTrue(upgrade.reviewed_bundle_complete())
+                # The installed 2.7.8 bundle is recovered by itself, and a rollback
+                # may return to the bundle the upgrade came from.
+                control.OLSService(self.root).authorize_recovered_jammy_controller()
+                rollback = control.OLSService(self.root)
+                rollback.authorize_recovered_jammy_controller(
+                    control.RECOVERED_JAMMY_BUNDLE if start == r1_core
+                    else control.RECOVERED_JAMMY_PQ_BUNDLE)
+                core.write_bytes(start)
+                module.write_bytes(old_module)
+                rollback.controller()
+                self.assertTrue(rollback.reviewed_bundle_complete())
+
+    def test_module_278_was_not_released_with_the_jammy_r1_core(self):
+        new = control.RECOVERED_JAMMY_PQ_278_BUNDLE
+        mixed = (control.RECOVERED_JAMMY_BUNDLE[0], new[1], new[2])
+        with self.assertRaisesRegex(RuntimeError, 'exact recovered Jammy bundle'):
+            control.OLSService(self.root).authorize_recovered_jammy_controller(mixed)
+        self.hashes[b'module 2.7.8'] = new[1]
+        (self.root / self.files[1]).write_bytes(b'module 2.7.8')
+        with self.assertRaisesRegex(RuntimeError, 'exact recovered Jammy bundle'):
+            control.OLSService(self.root).authorize_recovered_jammy_controller()
+
     def test_candidate_must_be_an_exact_recovered_bundle(self):
         unknown = ('0' * 64,) + control.RECOVERED_JAMMY_BUNDLE[1:]
         mixed = (control.RECOVERED_JAMMY_PQ_BUNDLE[0], '1' * 64, control.RECOVERED_JAMMY_BUNDLE[2])

@@ -40,7 +40,17 @@ RECOVERED_JAMMY_PQ_BUNDLE = (
     RECOVERED_JAMMY_BUNDLE[1],
     RECOVERED_JAMMY_BUNDLE[2],
 )
-RECOVERED_JAMMY_BUNDLES = (RECOVERED_JAMMY_BUNDLE, RECOVERED_JAMMY_PQ_BUNDLE)
+# Module 2.7.8 (December 2026) checks the licence outside of requests; it is built
+# for the same core ABI. It was released with the post-quantum core only, so that
+# exact bundle is the third one: an upgrade moves to it from either bundle above
+# and a rollback returns to the one it came from.
+RECOVERED_JAMMY_PQ_278_BUNDLE = (
+    RECOVERED_JAMMY_PQ_BUNDLE[0],
+    'fbaed61e46f327e98d78c58e58bf0ee1abed7cf7f4863ac884de033536ddcc7f',
+    RECOVERED_JAMMY_BUNDLE[2],
+)
+RECOVERED_JAMMY_BUNDLES = (RECOVERED_JAMMY_BUNDLE, RECOVERED_JAMMY_PQ_BUNDLE,
+                           RECOVERED_JAMMY_PQ_278_BUNDLE)
 RECOVERED_JAMMY_CORES = frozenset(bundle[0] for bundle in RECOVERED_JAMMY_BUNDLES)
 RECOVERY_POLICY_NAME = '.cyberpanel-stock-recovery-policy'
 RECOVERY_POLICY_BYTES = b'CYBERPANEL_STOCK_RECOVERY_V1\nAUTO_SSL=disabled\n'

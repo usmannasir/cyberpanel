@@ -136,8 +136,9 @@ if [ "$WAF_PACKAGE_STATUS" = "install ok installed" ] && ! grep -Fxq ols-modsecu
         self.policy.write_bytes(b'CYBERPANEL_STOCK_RECOVERY_V1\nAUTO_SSL=disabled\n')
         self.policy.chmod(0o600)
         before = self.policy.read_bytes(), self.policy.stat()
-        # jammy-r1 and jammy-pq both enforce the policy.
-        self.assertEqual(len(RECOVERED_JAMMY_BUNDLES), 2)
+        # jammy-r1 and jammy-pq both enforce the policy; jammy-pq with module 2.7.7 or 2.7.8.
+        self.assertEqual(len(RECOVERED_JAMMY_BUNDLES), 3)
+        self.assertEqual(len({bundle[0] for bundle in RECOVERED_JAMMY_BUNDLES}), 2)
         holds = self.holds.read_bytes()
         for bundle in RECOVERED_JAMMY_BUNDLES:
             with self.subTest(core=bundle[0]):

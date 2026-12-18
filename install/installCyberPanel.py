@@ -411,46 +411,49 @@ class InstallCyberPanel:
                 InstallCyberPanel.stdOut("Custom binary installation skipped for this platform; using standard OLS", 1)
                 return 'stock'
 
-            # Paired security core 2.5.7 and unchanged paid module 2.7.7 release artifacts.
+            # Paired security core 2.5.7 and paid module 2.7.8 release artifacts.
+            # Module 2.7.8 (December 2026) checks the licence outside of requests: with
+            # 2.7.7 a licensed server whose licence service was unreachable made every
+            # visit wait for it. Cores and ModSecurity are unchanged.
             # Includes: PHPConfig API, Origin Header Forwarding, ReadApacheConf (with Portmap), Auto-SSL (ACME v2), ModSecurity ABI Compatibility
             # The ABI marker prevents incompatible stock-core loading.
             # EL10 uses its dedicated ABI-matched release set. Existing platform
             # mappings use the same release with native runtime dependencies.
             BINARY_CONFIGS = {'rhel8': {'url': 'https://cyberpanel.net/openlitespeed-2.5.7-pq-x86_64-rhel8',
-                       'module_url': 'https://cyberpanel.net/cyberpanel_ols-2.7.7-x86_64-rhel8.so',
+                       'module_url': 'https://cyberpanel.net/cyberpanel_ols-2.7.8-x86_64-rhel8.so',
                        'modsec_url': 'https://cyberpanel.net/mod_security-2.5.6-x86_64-rhel8.so',
                        'sha256': {'binary': 'eae983e9f4e5aa0535687a30e9714d2d337b21308e14b30b62975b0133292aa9',
-                                  'module': 'c28caa4c0d8ef4c021ae347079481db5d21ed52eb60a7edffe3d2cf8239f6733',
+                                  'module': 'a4495c80084c438d9b5f1d2d4d2d537ba66b8b943d872078a14f85a3f95cc80e',
                                   'modsec': '12b5139447af8c5a17a9d278746f0d5f20e90e2a620951a15e4945ab0a75f708'}},
              'rhel9': {'url': 'https://cyberpanel.net/openlitespeed-2.5.7-crs-scopes-pq-x86_64-rhel9',
-                       'module_url': 'https://cyberpanel.net/cyberpanel_ols-2.7.7-x86_64-rhel9.so',
+                       'module_url': 'https://cyberpanel.net/cyberpanel_ols-2.7.8-x86_64-rhel9.so',
                        'modsec_url': 'https://cyberpanel.net/mod_security-crs-scopes-x86_64-rhel9.so',
                        'sha256': {'binary': 'd31b655414891f19dfe42aa5d332432ef60b9cf31a3aad2c01b47c3440e26052',
-                                  'module': '7a4d92b6050581e17585cb7be9369d6e7d0496e051fa158a65c049c78db8aedb',
+                                  'module': '1f0496d2f215b17bd112bf0726b3b46bdcca5c18bf7c60a6b51fb864b0d881ff',
                                   'modsec': 'e45ab08d016a22b5cb3ae4a10babeb848a1a6a8f14c9bc49d288a25462f872f1'}},
              'rhel10': {'url': 'https://cyberpanel.net/openlitespeed-2.5.7-pq-x86_64-rhel10',
-                        'module_url': 'https://cyberpanel.net/cyberpanel_ols-2.7.7-x86_64-rhel10.so',
+                        'module_url': 'https://cyberpanel.net/cyberpanel_ols-2.7.8-x86_64-rhel10.so',
                         'modsec_url': 'https://cyberpanel.net/mod_security-2.5.6-x86_64-rhel10.so',
                         'sha256': {'binary': '840abf736ab4f76879595c1861fa025cc7e5a515f9f78ce6fcd775f83a45e880',
-                                   'module': 'edc783f288ba4d5baf4a51748900ddd8f13ccb147ed88ffee73e4fb559b20db2',
+                                   'module': '9c1618427656ff4cb8054ca6e5e71797dc56ad862e22f339afc287006441e389',
                                    'modsec': 'a6748193c53193accdba1799019a1149fa6fbddc4bca847f1a6361450b006bde'}},
              'ubuntu': {'url': 'https://cyberpanel.net/openlitespeed-2.5.7-crs-scopes-pq-x86_64-ubuntu',
-                        'module_url': 'https://cyberpanel.net/cyberpanel_ols-2.7.7-x86_64-ubuntu.so',
+                        'module_url': 'https://cyberpanel.net/cyberpanel_ols-2.7.8-x86_64-ubuntu.so',
                         'modsec_url': 'https://cyberpanel.net/mod_security-crs-scopes-x86_64-ubuntu.so',
                         'sha256': {'binary': '404fcb6dfd57a203d29991025dbe775fec3698e94d62170ee90bb479ad527d2b',
-                                   'module': '41ae567f45931691e34facf1914bf78bb95236d9f8b1ee75d455cbbc19ca6d8b',
+                                   'module': 'fbaed61e46f327e98d78c58e58bf0ee1abed7cf7f4863ac884de033536ddcc7f',
                                    'modsec': '62e0feec6a3914e889750cef4e07942db21ba35c77ffa83c86f707e4d4463fbe'}},
              'ubuntu22': {'url': 'https://cyberpanel.net/openlitespeed-2.5.7-jammy-pq-x86_64-ubuntu',
-                        'module_url': 'https://cyberpanel.net/cyberpanel_ols-2.7.7-x86_64-ubuntu.so',
+                        'module_url': 'https://cyberpanel.net/cyberpanel_ols-2.7.8-x86_64-ubuntu.so',
                         'modsec_url': 'https://cyberpanel.net/mod_security-crs-scopes-x86_64-ubuntu.so',
                         'sha256': {'binary': '3cf1fa648c024f472e0c646544794a9d1b34dc44c7ed56697c1a4bd33ff7fa36',
-                                   'module': '41ae567f45931691e34facf1914bf78bb95236d9f8b1ee75d455cbbc19ca6d8b',
+                                   'module': 'fbaed61e46f327e98d78c58e58bf0ee1abed7cf7f4863ac884de033536ddcc7f',
                                    'modsec': '62e0feec6a3914e889750cef4e07942db21ba35c77ffa83c86f707e4d4463fbe'}},
              'ubuntu26': {'url': 'https://cyberpanel.net/openlitespeed-2.5.7-crs-scopes-pq-x86_64-ubuntu',
-                          'module_url': 'https://cyberpanel.net/cyberpanel_ols-2.7.7-x86_64-ubuntu.so',
+                          'module_url': 'https://cyberpanel.net/cyberpanel_ols-2.7.8-x86_64-ubuntu.so',
                           'modsec_url': 'https://cyberpanel.net/mod_security-crs-scopes-x86_64-ubuntu26.so',
                           'sha256': {'binary': '404fcb6dfd57a203d29991025dbe775fec3698e94d62170ee90bb479ad527d2b',
-                                     'module': '41ae567f45931691e34facf1914bf78bb95236d9f8b1ee75d455cbbc19ca6d8b',
+                                     'module': 'fbaed61e46f327e98d78c58e58bf0ee1abed7cf7f4863ac884de033536ddcc7f',
                                      'modsec': '3f6711cb51fe2fb896a54582d01d19f92f48fabc89b43a07667af54c42115153'}}}
 
             config = BINARY_CONFIGS.get(platform)
