@@ -6279,6 +6279,17 @@ pm.max_spare_servers = 3
                     raise OLSUpgradeFailure("A vendor OpenLiteSpeed core is installed beside a disabled CyberPanel module and no CyberPanel OpenLiteSpeed bundle is available for this platform; nothing was changed.")
                 if stale is not None and installed is None:
                     remove_stale_module_stanza(stale)
+            # Upload swap folders left by the vendor package's worker account
+            # make every large request body fail on a core that runs its
+            # workers as "user".
+            try:
+                # Loaded beside this upgrader: the installed panel code is still
+                # the previous release at this point.
+                repaired = load_ols_diagnostic_helper('olsSwapRepair.py').repair()
+                if repaired:
+                    Upgrade.stdOut('OpenLiteSpeed upload swap folders: owner corrected on %d entries.' % repaired)
+            except Exception as swap_error:
+                Upgrade.stdOut('WARNING: OpenLiteSpeed upload swap folders were not checked: %s' % swap_error)
 
         if branch.find('SoftUpgrade') > -1:
             Upgrade.SoftUpgrade = 1

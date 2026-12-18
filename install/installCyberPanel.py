@@ -746,6 +746,18 @@ module cyberpanel_ols {
             else:
                 raise RuntimeError("Custom OLS bundle installation failed; installation stopped before further configuration changes. Check the install log and any rollback diagnostics.")
 
+            # The vendor package's first start can leave upload swap folders
+            # owned by its worker account; the CyberPanel core cannot use them.
+            try:
+                from plogical import olsSwapRepair
+                repaired = olsSwapRepair.repair()
+                if repaired:
+                    InstallCyberPanel.stdOut('OpenLiteSpeed upload swap folders: owner corrected on %d entries.'
+                                             % repaired, 1)
+            except Exception as swap_error:
+                InstallCyberPanel.stdOut('WARNING: OpenLiteSpeed upload swap folders were not checked: %s'
+                                         % swap_error, 1)
+
             # The vendor package still owns the replaced files. Without a lasting
             # hold the next operating-system update restores the stock core.
             try:
