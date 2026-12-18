@@ -49,8 +49,17 @@ RECOVERED_JAMMY_PQ_278_BUNDLE = (
     'fbaed61e46f327e98d78c58e58bf0ee1abed7cf7f4863ac884de033536ddcc7f',
     RECOVERED_JAMMY_BUNDLE[2],
 )
+# ModSecurity 3.0.18 (December 2026 security release) is built for the same core
+# and module, so the bundle with it is the fourth one: an upgrade moves to it from
+# any bundle above and a rollback returns to the one it came from.
+RECOVERED_JAMMY_PQ_278_MODSEC_3018_BUNDLE = (
+    RECOVERED_JAMMY_PQ_278_BUNDLE[0],
+    RECOVERED_JAMMY_PQ_278_BUNDLE[1],
+    'a4e65b63574dd18dc59f8ea7a5e2247edcd0ec2f603415b00ab3f7216c6f6f37',
+)
 RECOVERED_JAMMY_BUNDLES = (RECOVERED_JAMMY_BUNDLE, RECOVERED_JAMMY_PQ_BUNDLE,
-                           RECOVERED_JAMMY_PQ_278_BUNDLE)
+                           RECOVERED_JAMMY_PQ_278_BUNDLE,
+                           RECOVERED_JAMMY_PQ_278_MODSEC_3018_BUNDLE)
 RECOVERED_JAMMY_CORES = frozenset(bundle[0] for bundle in RECOVERED_JAMMY_BUNDLES)
 RECOVERY_POLICY_NAME = '.cyberpanel-stock-recovery-policy'
 RECOVERY_POLICY_BYTES = b'CYBERPANEL_STOCK_RECOVERY_V1\nAUTO_SSL=disabled\n'
