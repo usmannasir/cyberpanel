@@ -327,10 +327,13 @@ class BundleFixture:
                     raise RuntimeError('backup core lacks policy support')
                 return (1,) if fixture.path('/usr/local/lsws/.cyberpanel-stock-recovery-policy').exists() else None
 
-            def authorize_recovered_jammy_controller(self, candidate=None):
+            def authorize_recovered_jammy_controller(self, candidate=None, repairing=False):
                 if fixture.failure == 'controller-authorization':
                     raise RuntimeError('injected controller authorization failure')
+                if repairing and getattr(fixture, 'bound', None) is None:
+                    raise AssertionError('A repair must bind the recovery policy before the controller')
                 fixture.authorized_candidates = getattr(fixture, 'authorized_candidates', []) + [candidate]
+                fixture.authorized_repairs = getattr(fixture, 'authorized_repairs', []) + [repairing]
                 self.authorized = True
 
             def prepare_state(self):
@@ -927,6 +930,8 @@ class BundleTransactionTests(unittest.TestCase):
             self.assertTrue(f.call(baseline))
             self.assertEqual(f.path(f.policy).read_bytes(), b'CYBERPANEL_STOCK_RECOVERY_V1\nAUTO_SSL=disabled\n')
             self.assertEqual(f.bound[2], binary_configs(ROOT / 'plogical/upgrade.py', 'Upgrade')['ubuntu22']['sha256']['binary'])
+            # Only this repair asks for the reviewed controller beside a vendor core.
+            self.assertEqual(f.authorized_repairs, [True])
         for failure in ('config', 'asset-apply', 'startup'):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
                 f, baseline = self.vendor_core(directory, failure, platform='ubuntu22')
@@ -949,6 +954,11 @@ class BundleTransactionTests(unittest.TestCase):
             self.assertTrue(f.call())  # An ordinary Jammy upgrade never creates the policy.
             self.assertFalse(f.path(f.policy).exists())
             self.assertIsNone(f.bound)
+            self.assertEqual(f.authorized_repairs, [False])
+        with tempfile.TemporaryDirectory() as directory:
+            f, baseline = self.vendor_core(directory)  # The repair on another system binds no policy.
+            self.assertTrue(f.call(baseline))
+            self.assertEqual(f.authorized_repairs, [False])
 
     def test_success_installs_the_complete_required_bundle(self):
         for source, cls in self.consumers:

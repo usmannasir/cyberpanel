@@ -574,7 +574,7 @@ class OLSService:
         candidate = tuple(release_set(selected)[kind] for kind in ('binary', 'module', 'modsec'))
         self._bind_reviewed_controller(names, original, candidate)
 
-    def authorize_recovered_jammy_controller(self, candidate=None):
+    def authorize_recovered_jammy_controller(self, candidate=None, repairing=False):
         """Ordinary upgrades may keep or exchange the exact verified recovered bundles.
 
         The installed bundle and the candidate (what this transaction places, or a
@@ -582,6 +582,16 @@ class OLSService:
         of RECOVERED_JAMMY_BUNDLES. No stock grant, hash wildcard or package-name
         inference is used here. This works when this helper is loaded alone from an
         upgrade staging tree.
+
+        `repairing` is set only by the transaction that replaces a vendor core which
+        a package update left beside the CyberPanel module. What is installed then
+        cannot be a recovered bundle: that is the state being repaired. Its three
+        files are bound exactly as they are found, the candidate must still be an
+        exact recovered bundle, and the stock recovery policy must already be bound
+        to this very exchange of cores (bind_recovery_policy), because the
+        transaction creates the policy itself while the server is stopped. Without
+        this, a server with the reviewed controller could leave that state only
+        through the separate recovery script, never through an upgrade.
         """
         if not self.reviewed_controller_requested():
             return
@@ -593,6 +603,14 @@ class OLSService:
             raise RuntimeError('Reviewed controller requires the exact recovered Jammy bundle')
         installed = tuple(digest(self.root/name) for name in names)
         candidate = installed if candidate is None else tuple(candidate)
+        if repairing:
+            bound = self._recovery_policy
+            if (candidate not in RECOVERED_JAMMY_BUNDLES or installed[0] in RECOVERED_JAMMY_CORES
+                    or bound is None or tuple(bound[1:]) != (installed[0], candidate[0])):
+                raise RuntimeError('Reviewed controller requires the exact recovered Jammy bundle')
+            bound[0].verify()
+            self._bind_reviewed_controller(names, installed, candidate)
+            return
         if installed not in RECOVERED_JAMMY_BUNDLES or candidate not in RECOVERED_JAMMY_BUNDLES:
             raise RuntimeError('Reviewed controller requires the exact recovered Jammy bundle')
         if self.verify_stock_recovery_policy() is None:

@@ -1689,8 +1689,11 @@ class Upgrade:
                 policy = lifecycle.RecoveryPolicy(service.root)
                 service.bind_recovery_policy(policy, lifecycle.digest(service.binary),
                                              config['sha256']['binary'])
+            # A vendor core being repaired is no recovered bundle yet; the policy bound
+            # above is what admits the reviewed controller for exactly this exchange.
             service.authorize_recovered_jammy_controller(
-                tuple(config['sha256'][kind] for kind in ('binary', 'module', 'modsec')))
+                tuple(config['sha256'][kind] for kind in ('binary', 'module', 'modsec')),
+                repairing=policy is not None)
             initial_state = service.prepare_state()
             # Keep the core and both modules on the same verified release, including
             # upgrades from installations that did not previously have ModSecurity.
