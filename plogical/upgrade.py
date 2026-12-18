@@ -1587,7 +1587,10 @@ class Upgrade:
                 Upgrade.stdOut("Custom binary installation skipped for this platform; using standard OLS", 0)
                 return None  # Intentionally keep the installed bundle.
 
-            # Paired security core 2.5.7 and paid module 2.7.8 release artifacts.
+            # Paired security core 2.5.8 and paid module 2.7.8 release artifacts.
+            # Core 2.5.8 (December 2026): the 2.5.7 core with the upstream OpenLiteSpeed 1.9.5
+            # security fixes and its HTTP/3 library 4.12.1; same module ABI, so module 2.7.8
+            # and ModSecurity 3.0.18 are unchanged. Ubuntu 22.04 gets 2.5.8-jammy.
             # Module 2.7.8 (December 2026) checks the licence outside of requests: with
             # 2.7.7 a licensed server whose licence service was unreachable made every
             # visit wait for it. Cores and ModSecurity are unchanged.
@@ -1602,40 +1605,40 @@ class Upgrade:
             #   Cloudflare 520 storms); adds a real `ls_enabled 0` kill-switch. NEVER ship 2.7.0-2.7.3 again.
             # EL10 uses its dedicated ABI-matched release set. Existing platform
             # mappings use the same release with native runtime dependencies.
-            BINARY_CONFIGS = {'rhel8': {'url': 'https://cyberpanel.net/openlitespeed-2.5.7-pq-x86_64-rhel8',
+            BINARY_CONFIGS = {'rhel8': {'url': 'https://cyberpanel.net/openlitespeed-2.5.8-x86_64-rhel8',
                        'module_url': 'https://cyberpanel.net/cyberpanel_ols-2.7.8-x86_64-rhel8.so',
                        'modsec_url': 'https://cyberpanel.net/mod_security-3.0.18-x86_64-rhel8.so',
-                       'sha256': {'binary': 'eae983e9f4e5aa0535687a30e9714d2d337b21308e14b30b62975b0133292aa9',
+                       'sha256': {'binary': '7e4e05830ee934a75ae03234aa00f7730512cd0e51b2a47e234cf95824898341',
                                   'module': 'a4495c80084c438d9b5f1d2d4d2d537ba66b8b943d872078a14f85a3f95cc80e',
                                   'modsec': '334031c8ff71b8e4a0a33a0adcacce78e26ee2e306ba1141ee28e675c1808382'}},
-             'rhel9': {'url': 'https://cyberpanel.net/openlitespeed-2.5.7-crs-scopes-pq-x86_64-rhel9',
+             'rhel9': {'url': 'https://cyberpanel.net/openlitespeed-2.5.8-crs-scopes-x86_64-rhel9',
                        'module_url': 'https://cyberpanel.net/cyberpanel_ols-2.7.8-x86_64-rhel9.so',
                        'modsec_url': 'https://cyberpanel.net/mod_security-3.0.18-crs-x86_64-rhel9.so',
-                       'sha256': {'binary': 'd31b655414891f19dfe42aa5d332432ef60b9cf31a3aad2c01b47c3440e26052',
+                       'sha256': {'binary': '5939c7e1be46f875158e8a2aad70f3e4ceed17872eb2a891c9c703deade0fb43',
                                   'module': '1f0496d2f215b17bd112bf0726b3b46bdcca5c18bf7c60a6b51fb864b0d881ff',
                                   'modsec': '80d5bf95560f611600a39740309ecebbe63516a3d4d44108ebdbc91de864f070'}},
-             'rhel10': {'url': 'https://cyberpanel.net/openlitespeed-2.5.7-pq-x86_64-rhel10',
+             'rhel10': {'url': 'https://cyberpanel.net/openlitespeed-2.5.8-x86_64-rhel10',
                         'module_url': 'https://cyberpanel.net/cyberpanel_ols-2.7.8-x86_64-rhel10.so',
                         'modsec_url': 'https://cyberpanel.net/mod_security-3.0.18-x86_64-rhel10.so',
-                        'sha256': {'binary': '840abf736ab4f76879595c1861fa025cc7e5a515f9f78ce6fcd775f83a45e880',
+                        'sha256': {'binary': '5ca855133e96f1fd1062939c9d97686e431a137e4fd22a901bfecb0546510e45',
                                    'module': '9c1618427656ff4cb8054ca6e5e71797dc56ad862e22f339afc287006441e389',
                                    'modsec': '35df338c6084034c50433310df277f954cf7d85052b04121e996d9f4ef804e67'}},
-             'ubuntu': {'url': 'https://cyberpanel.net/openlitespeed-2.5.7-crs-scopes-pq-x86_64-ubuntu',
+             'ubuntu': {'url': 'https://cyberpanel.net/openlitespeed-2.5.8-crs-scopes-x86_64-ubuntu',
                         'module_url': 'https://cyberpanel.net/cyberpanel_ols-2.7.8-x86_64-ubuntu.so',
                         'modsec_url': 'https://cyberpanel.net/mod_security-3.0.18-crs-x86_64-ubuntu.so',
-                        'sha256': {'binary': '404fcb6dfd57a203d29991025dbe775fec3698e94d62170ee90bb479ad527d2b',
+                        'sha256': {'binary': 'f2f20c9bd50bc24dc241a78461f02118eb14cbd171f93236e5f4fa936be0129f',
                                    'module': 'fbaed61e46f327e98d78c58e58bf0ee1abed7cf7f4863ac884de033536ddcc7f',
                                    'modsec': 'a4e65b63574dd18dc59f8ea7a5e2247edcd0ec2f603415b00ab3f7216c6f6f37'}},
-             'ubuntu22': {'url': 'https://cyberpanel.net/openlitespeed-2.5.7-jammy-pq-x86_64-ubuntu',
+             'ubuntu22': {'url': 'https://cyberpanel.net/openlitespeed-2.5.8-jammy-x86_64-ubuntu',
                         'module_url': 'https://cyberpanel.net/cyberpanel_ols-2.7.8-x86_64-ubuntu.so',
                         'modsec_url': 'https://cyberpanel.net/mod_security-3.0.18-crs-x86_64-ubuntu.so',
-                        'sha256': {'binary': '3cf1fa648c024f472e0c646544794a9d1b34dc44c7ed56697c1a4bd33ff7fa36',
+                        'sha256': {'binary': '348fe4e7f962556270eece2e7e4657e8dbb2608e729f814d2a28087788ad019d',
                                    'module': 'fbaed61e46f327e98d78c58e58bf0ee1abed7cf7f4863ac884de033536ddcc7f',
                                    'modsec': 'a4e65b63574dd18dc59f8ea7a5e2247edcd0ec2f603415b00ab3f7216c6f6f37'}},
-             'ubuntu26': {'url': 'https://cyberpanel.net/openlitespeed-2.5.7-crs-scopes-pq-x86_64-ubuntu',
+             'ubuntu26': {'url': 'https://cyberpanel.net/openlitespeed-2.5.8-crs-scopes-x86_64-ubuntu',
                           'module_url': 'https://cyberpanel.net/cyberpanel_ols-2.7.8-x86_64-ubuntu.so',
                           'modsec_url': 'https://cyberpanel.net/mod_security-3.0.18-crs-x86_64-ubuntu26.so',
-                          'sha256': {'binary': '404fcb6dfd57a203d29991025dbe775fec3698e94d62170ee90bb479ad527d2b',
+                          'sha256': {'binary': 'f2f20c9bd50bc24dc241a78461f02118eb14cbd171f93236e5f4fa936be0129f',
                                      'module': 'fbaed61e46f327e98d78c58e58bf0ee1abed7cf7f4863ac884de033536ddcc7f',
                                      'modsec': 'c1b3b8f6ec1f6f4444496407d8bee8ae3a06db4f852e21e2c2010becf3d44164'}}}
 

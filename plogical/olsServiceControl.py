@@ -57,9 +57,20 @@ RECOVERED_JAMMY_PQ_278_MODSEC_3018_BUNDLE = (
     RECOVERED_JAMMY_PQ_278_BUNDLE[1],
     'a4e65b63574dd18dc59f8ea7a5e2247edcd0ec2f603415b00ab3f7216c6f6f37',
 )
+# 2.5.8-jammy (December 2026): the same Jammy core sources with the upstream
+# OpenLiteSpeed 1.9.5 security fixes. It enforces the same stock recovery policy;
+# module 2.7.8 and ModSecurity 3.0.18 are unchanged. It is the fifth bundle: an
+# upgrade moves to it from any bundle above and a rollback returns to the one it
+# came from.
+RECOVERED_JAMMY_258_BUNDLE = (
+    '348fe4e7f962556270eece2e7e4657e8dbb2608e729f814d2a28087788ad019d',
+    RECOVERED_JAMMY_PQ_278_MODSEC_3018_BUNDLE[1],
+    RECOVERED_JAMMY_PQ_278_MODSEC_3018_BUNDLE[2],
+)
 RECOVERED_JAMMY_BUNDLES = (RECOVERED_JAMMY_BUNDLE, RECOVERED_JAMMY_PQ_BUNDLE,
                            RECOVERED_JAMMY_PQ_278_BUNDLE,
-                           RECOVERED_JAMMY_PQ_278_MODSEC_3018_BUNDLE)
+                           RECOVERED_JAMMY_PQ_278_MODSEC_3018_BUNDLE,
+                           RECOVERED_JAMMY_258_BUNDLE)
 RECOVERED_JAMMY_CORES = frozenset(bundle[0] for bundle in RECOVERED_JAMMY_BUNDLES)
 RECOVERY_POLICY_NAME = '.cyberpanel-stock-recovery-policy'
 RECOVERY_POLICY_BYTES = b'CYBERPANEL_STOCK_RECOVERY_V1\nAUTO_SSL=disabled\n'
