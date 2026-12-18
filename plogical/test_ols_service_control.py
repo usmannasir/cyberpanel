@@ -169,7 +169,7 @@ class RecoveredJammyControllerTests(unittest.TestCase):
         new = control.RECOVERED_JAMMY_PQ_278_MODSEC_3018_BUNDLE
         self.assertEqual(new[:2], control.RECOVERED_JAMMY_PQ_278_BUNDLE[:2])
         self.assertEqual(new[2], 'a4e65b63574dd18dc59f8ea7a5e2247edcd0ec2f603415b00ab3f7216c6f6f37')
-        self.assertEqual(control.RECOVERED_JAMMY_BUNDLES[-1], new)
+        self.assertIn(new, control.RECOVERED_JAMMY_BUNDLES)
         self.hashes[b'jammy-pq core'] = new[0]
         self.hashes[b'module 2.7.8'] = new[1]
         self.hashes[b'modsecurity 3.0.18'] = new[2]
@@ -200,6 +200,44 @@ class RecoveredJammyControllerTests(unittest.TestCase):
                 core.write_bytes(start_core)
                 module.write_bytes(start_module)
                 waf.write_bytes(old_waf)
+                rollback.controller()
+                self.assertTrue(rollback.reviewed_bundle_complete())
+
+    def test_core_258_bundle_is_recovered_and_exchanges_with_every_earlier_bundle(self):
+        new = control.RECOVERED_JAMMY_258_BUNDLE
+        self.assertEqual(new[0], '348fe4e7f962556270eece2e7e4657e8dbb2608e729f814d2a28087788ad019d')
+        self.assertEqual(new[1:], control.RECOVERED_JAMMY_PQ_278_MODSEC_3018_BUNDLE[1:])
+        self.assertEqual(control.RECOVERED_JAMMY_BUNDLES[-1], new)
+        self.hashes[b'jammy-pq core'] = control.RECOVERED_JAMMY_PQ_BUNDLE[0]
+        self.hashes[b'jammy 2.5.8 core'] = new[0]
+        self.hashes[b'module 2.7.8'] = new[1]
+        self.hashes[b'modsecurity 3.0.18'] = new[2]
+        core, module, waf = (self.root / name for name in self.files)
+        r1_core, old_module, old_waf = core.read_bytes(), module.read_bytes(), waf.read_bytes()
+        starts = ((r1_core, old_module, old_waf, control.RECOVERED_JAMMY_BUNDLE),
+                  (b'jammy-pq core', old_module, old_waf, control.RECOVERED_JAMMY_PQ_BUNDLE),
+                  (b'jammy-pq core', b'module 2.7.8', old_waf, control.RECOVERED_JAMMY_PQ_278_BUNDLE),
+                  (b'jammy-pq core', b'module 2.7.8', b'modsecurity 3.0.18',
+                   control.RECOVERED_JAMMY_PQ_278_MODSEC_3018_BUNDLE))
+        for start_core, start_module, start_waf, start_bundle in starts:
+            with self.subTest(start=start_bundle):
+                core.write_bytes(start_core)
+                module.write_bytes(start_module)
+                waf.write_bytes(start_waf)
+                upgrade = control.OLSService(self.root)
+                upgrade.authorize_recovered_jammy_controller(new)
+                upgrade.controller()
+                core.write_bytes(b'jammy 2.5.8 core')
+                module.write_bytes(b'module 2.7.8')
+                waf.write_bytes(b'modsecurity 3.0.18')
+                upgrade.controller()
+                self.assertTrue(upgrade.reviewed_bundle_complete())
+                control.OLSService(self.root).authorize_recovered_jammy_controller()
+                rollback = control.OLSService(self.root)
+                rollback.authorize_recovered_jammy_controller(start_bundle)
+                core.write_bytes(start_core)
+                module.write_bytes(start_module)
+                waf.write_bytes(start_waf)
                 rollback.controller()
                 self.assertTrue(rollback.reviewed_bundle_complete())
 
@@ -347,10 +385,11 @@ class StockRecoveryPolicyTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'appeared or disappeared'):
             self.service.verify_stock_recovery_policy()
 
-    def test_policy_accepts_both_policy_aware_jammy_cores(self):
+    def test_policy_accepts_every_policy_aware_jammy_core(self):
         self.assertEqual(control.RECOVERED_JAMMY_CORES, {
             '863687f29a529d379224fe32115d9326028038dd2d38e5aac26ddb4bc5a3bf55',
-            '3cf1fa648c024f472e0c646544794a9d1b34dc44c7ed56697c1a4bd33ff7fa36'})
+            '3cf1fa648c024f472e0c646544794a9d1b34dc44c7ed56697c1a4bd33ff7fa36',
+            '348fe4e7f962556270eece2e7e4657e8dbb2608e729f814d2a28087788ad019d'})
         self.create_policy()
         identity = self.service.verify_stock_recovery_policy()
         for core in control.RECOVERED_JAMMY_CORES:

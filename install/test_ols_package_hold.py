@@ -138,8 +138,9 @@ if [ "$WAF_PACKAGE_STATUS" = "install ok installed" ] && ! grep -Fxq ols-modsecu
         before = self.policy.read_bytes(), self.policy.stat()
         # jammy-r1 and jammy-pq both enforce the policy; jammy-pq with module 2.7.7 or 2.7.8,
         # and 2.7.8 with ModSecurity 3.0.17 or 3.0.18.
-        self.assertEqual(len(RECOVERED_JAMMY_BUNDLES), 4)
-        self.assertEqual(len({bundle[0] for bundle in RECOVERED_JAMMY_BUNDLES}), 2)
+        self.assertEqual(len(RECOVERED_JAMMY_BUNDLES), 5)
+        # Three policy-aware cores: jammy-r1, jammy-pq and 2.5.8-jammy.
+        self.assertEqual(len({bundle[0] for bundle in RECOVERED_JAMMY_BUNDLES}), 3)
         holds = self.holds.read_bytes()
         for bundle in RECOVERED_JAMMY_BUNDLES:
             with self.subTest(core=bundle[0]):

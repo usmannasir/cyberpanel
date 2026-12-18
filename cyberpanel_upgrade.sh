@@ -528,9 +528,10 @@ Protect_Custom_OLS_From_Packages() {
       return 1
     fi
     core_digest=$(sha256sum -- "$core") || return 1
-    # The two policy-aware Jammy cores: 2.5.7-jammy-r1 and 2.5.7-jammy-pq.
+    # The three policy-aware Jammy cores: 2.5.7-jammy-r1, 2.5.7-jammy-pq and 2.5.8-jammy.
     if [[ "${core_digest%% *}" != 863687f29a529d379224fe32115d9326028038dd2d38e5aac26ddb4bc5a3bf55 &&
-          "${core_digest%% *}" != 3cf1fa648c024f472e0c646544794a9d1b34dc44c7ed56697c1a4bd33ff7fa36 ]]; then
+          "${core_digest%% *}" != 3cf1fa648c024f472e0c646544794a9d1b34dc44c7ed56697c1a4bd33ff7fa36 &&
+          "${core_digest%% *}" != 348fe4e7f962556270eece2e7e4657e8dbb2608e729f814d2a28087788ad019d ]]; then
       # A vendor core that a package update put beside the policy is replaced
       # by the policy-aware core below; any other core is refused here.
       if grep -aFq 'cyberpanel_lsi_api_abi_v1' "$core"; then

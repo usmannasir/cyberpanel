@@ -58,22 +58,38 @@ class ReleaseConsumerTests(unittest.TestCase):
                 self.assertEqual(modsec[platform]['sha256'], config['sha256']['modsec'])
                 self.assertEqual(modsec[platform]['core_sha256'], config['sha256']['binary'])
 
-    def test_jammy_retains_its_r1_pair_and_both_exact_previous_ubuntu_pairs(self):
+    def test_jammy_retains_its_earlier_pairs_and_both_exact_previous_ubuntu_pairs(self):
         target = load_modsec()
-        # The jammy-r1 core was released with ModSecurity 3.0.17 only and keeps that pair.
-        jammy_r1 = dict(target.MODSEC_PREVIOUS['ubuntu'][0],
-                        core_sha256='863687f29a529d379224fe32115d9326028038dd2d38e5aac26ddb4bc5a3bf55')
-        self.assertEqual(target.MODSEC_PREVIOUS['ubuntu22'], (
-            jammy_r1, target.MODSEC_PREVIOUS['ubuntu'][0], target.MODSEC_PREVIOUS['ubuntu'][1]))
+        previous = target.MODSEC_PREVIOUS['ubuntu22']
         self.assertEqual(target.MODSEC_COMPATIBLE['ubuntu22']['core_sha256'],
-                         '3cf1fa648c024f472e0c646544794a9d1b34dc44c7ed56697c1a4bd33ff7fa36')
-        self.assertEqual(target.MODSEC_PREVIOUS['ubuntu22'][1]['core_sha256'],
+                         '348fe4e7f962556270eece2e7e4657e8dbb2608e729f814d2a28087788ad019d')
+        # The jammy-pq core takes ModSecurity 3.0.18, as released for it.
+        self.assertEqual(previous[0], dict(
+            target.MODSEC_COMPATIBLE['ubuntu22'],
+            core_sha256='3cf1fa648c024f472e0c646544794a9d1b34dc44c7ed56697c1a4bd33ff7fa36'))
+        # The jammy-r1 core was released with ModSecurity 3.0.17 only and keeps that pair.
+        self.assertEqual(previous[1], dict(
+            target.MODSEC_PREVIOUS['ubuntu'][1],
+            core_sha256='863687f29a529d379224fe32115d9326028038dd2d38e5aac26ddb4bc5a3bf55'))
+        self.assertEqual(previous[2:], target.MODSEC_PREVIOUS['ubuntu'][1:])
+        self.assertEqual(previous[2]['core_sha256'],
                          'b9cc7c65c56349f3a10ede68c59ae6188bb6eda6ace4d1f3f27b827d3caf83b5')
-        self.assertEqual(target.MODSEC_PREVIOUS['ubuntu22'][2]['core_sha256'],
+        self.assertEqual(previous[3]['core_sha256'],
                          'a533f7158c2d40c354b6bdc71cd1742ad269ce051e57030a5a9b8c25cac76a1f')
 
+    def test_every_2_5_7_core_takes_modsecurity_3_0_18_until_it_is_upgraded(self):
+        target = load_modsec()
+        self.assertEqual(set(target.MODSEC_PREVIOUS), set(target.MODSEC_COMPATIBLE))
+        for platform, current in target.MODSEC_COMPATIBLE.items():
+            with self.subTest(platform=platform):
+                first = target.MODSEC_PREVIOUS[platform][0]
+                self.assertEqual((first['url'], first['sha256']), (current['url'], current['sha256']))
+                self.assertNotEqual(first['core_sha256'], current['core_sha256'])
+                cores = [current['core_sha256']] + [e['core_sha256'] for e in target.MODSEC_PREVIOUS[platform]]
+                self.assertEqual(len(cores), len(set(cores)))
+
     def test_each_jammy_modsecurity_pair_is_selected_by_exact_core_hash(self):
-        for selected_index in range(4):
+        for selected_index in range(5):
             with self.subTest(selected_index=selected_index), tempfile.TemporaryDirectory() as directory:
                 target = load_modsec()
                 candidates = (target.MODSEC_COMPATIBLE['ubuntu22'],) + target.MODSEC_PREVIOUS['ubuntu22']

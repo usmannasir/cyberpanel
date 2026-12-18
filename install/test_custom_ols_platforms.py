@@ -127,13 +127,13 @@ class CustomOLSPlatformTests(unittest.TestCase):
                     self.assertEqual(detect() if static else detect(None), expected)
             configs = binary_configs(path, class_name)
             jammy = configs['ubuntu22']
-            self.assertEqual(jammy['url'], 'https://cyberpanel.net/openlitespeed-2.5.7-jammy-pq-x86_64-ubuntu')
-            self.assertEqual(jammy['sha256']['binary'], '3cf1fa648c024f472e0c646544794a9d1b34dc44c7ed56697c1a4bd33ff7fa36')
+            self.assertEqual(jammy['url'], 'https://cyberpanel.net/openlitespeed-2.5.8-jammy-x86_64-ubuntu')
+            self.assertEqual(jammy['sha256']['binary'], '348fe4e7f962556270eece2e7e4657e8dbb2608e729f814d2a28087788ad019d')
             self.assertNotEqual(jammy['sha256']['binary'], configs['ubuntu']['sha256']['binary'])
             for kind, url in (('module', 'module_url'), ('modsec', 'modsec_url')):
                 self.assertEqual(jammy[url], configs['ubuntu'][url])
                 self.assertEqual(jammy['sha256'][kind], configs['ubuntu']['sha256'][kind])
-            self.assertEqual(configs['ubuntu']['sha256']['binary'], '404fcb6dfd57a203d29991025dbe775fec3698e94d62170ee90bb479ad527d2b')
+            self.assertEqual(configs['ubuntu']['sha256']['binary'], 'f2f20c9bd50bc24dc241a78461f02118eb14cbd171f93236e5f4fa936be0129f')
             self.assertEqual(configs['ubuntu26']['sha256']['binary'], configs['ubuntu']['sha256']['binary'])
 
     def test_almalinux_10_uses_dedicated_artifacts(self):
@@ -159,7 +159,7 @@ class CustomOLSPlatformTests(unittest.TestCase):
         ):
             with self.subTest(path=path.name):
                 config = binary_configs(path, class_name)['rhel10']
-                self.assertTrue(config['url'].endswith('openlitespeed-2.5.7-pq-x86_64-rhel10'))
+                self.assertTrue(config['url'].endswith('openlitespeed-2.5.8-x86_64-rhel10'))
                 self.assertTrue(config['module_url'].endswith('cyberpanel_ols-2.7.8-x86_64-rhel10.so'))
                 self.assertTrue(config['modsec_url'].endswith('mod_security-3.0.18-x86_64-rhel10.so'))
                 self.assertEqual(set(config['sha256']), {'binary', 'module', 'modsec'})
@@ -192,7 +192,7 @@ class CustomOLSPlatformTests(unittest.TestCase):
 
                 config = binary_configs(path, class_name)['ubuntu26']
                 self.assertTrue(config['url'].endswith(
-                    'openlitespeed-2.5.7-crs-scopes-pq-x86_64-ubuntu'
+                    'openlitespeed-2.5.8-crs-scopes-x86_64-ubuntu'
                 ))
                 self.assertTrue(config['module_url'].endswith(
                     'cyberpanel_ols-2.7.8-x86_64-ubuntu.so'
@@ -206,14 +206,14 @@ class CustomOLSPlatformTests(unittest.TestCase):
     def test_install_and_upgrade_use_the_same_release(self):
         expected = {
             self.install_path: {
-                'rhel8': ('2.5.7-pq', '2.7.8'),
-                'rhel9': ('2.5.7-crs-scopes-pq', '2.7.8'),
-                'ubuntu': ('2.5.7-crs-scopes-pq', '2.7.8'),
+                'rhel8': ('2.5.8', '2.7.8'),
+                'rhel9': ('2.5.8-crs-scopes', '2.7.8'),
+                'ubuntu': ('2.5.8-crs-scopes', '2.7.8'),
             },
             self.upgrade_path: {
-                'rhel8': ('2.5.7-pq', '2.7.8'),
-                'rhel9': ('2.5.7-crs-scopes-pq', '2.7.8'),
-                'ubuntu': ('2.5.7-crs-scopes-pq', '2.7.8'),
+                'rhel8': ('2.5.8', '2.7.8'),
+                'rhel9': ('2.5.8-crs-scopes', '2.7.8'),
+                'ubuntu': ('2.5.8-crs-scopes', '2.7.8'),
             },
         }
 
