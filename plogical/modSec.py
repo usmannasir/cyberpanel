@@ -138,7 +138,7 @@ class modSec:
                 if digest.hexdigest() != config['sha256']:
                     logging.CyberCPLogFileWriter.writeToFile('ModSecurity checksum mismatch')
                     return False
-                dependencies = subprocess.run(['ldd', tmp_path], capture_output=True, text=True, timeout=30)
+                dependencies = subprocess.run(['ldd', tmp_path], stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=30)
                 if dependencies.returncode != 0 or 'not found' in dependencies.stdout + dependencies.stderr:
                     logging.CyberCPLogFileWriter.writeToFile('ModSecurity runtime dependencies are unavailable')
                     return False
@@ -165,7 +165,7 @@ class modSec:
 
             # Check for PHPConfig function signature in binary
             command = f'strings {OLS_BINARY_PATH}'
-            result = subprocess.run(command, shell=True, capture_output=True, text=True, timeout=10)
+            result = subprocess.run(command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=10)
 
             if result.returncode == 0:
                 # Look for custom binary markers
@@ -358,14 +358,14 @@ modsecurity_rules_file /usr/local/lsws/conf/modsec/rules.conf
             # Loading the package alone does not activate the newly written module block.
             validation = subprocess.run(
                 [os.path.join(virtualHostUtilities.Server_root, 'bin/openlitespeed'), '-t'],
-                capture_output=True, text=True, timeout=30)
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=30)
             # OLS -t returns 1 for warnings, 2 for errors.
             if validation.returncode not in (0, 1) or "[ERROR]" in validation.stderr + validation.stdout:
                 raise RuntimeError("OpenLiteSpeed configuration validation failed; server was not restarted: " +
                                    (validation.stderr + validation.stdout)[-2000:])
             activation = subprocess.run(
                 [os.path.join(virtualHostUtilities.Server_root, 'bin/lswsctrl'), 'restart'],
-                capture_output=True, text=True, timeout=60)
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=60)
             if activation.returncode != 0:
                 raise RuntimeError("OpenLiteSpeed could not activate ModSecurity: " +
                                    (activation.stderr + activation.stdout)[-2000:])
