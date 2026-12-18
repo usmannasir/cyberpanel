@@ -69,7 +69,7 @@ class ModSecInstallTests(unittest.TestCase):
     def test_warning_only_config_activates(self):
         with patch.object(subprocess, 'run', side_effect=[SimpleNamespace(returncode=1, stdout='[WARN] fixture', stderr=''), SimpleNamespace(returncode=0, stdout='', stderr='')]) as command, contextlib.redirect_stdout(io.StringIO()) as out:
             self.cls.installModSecConfigs()
-        self.assertEqual(command.call_args_list[1].args[0][-1], 'restart')
+        self.assertEqual(command.call_args_list[1][0][0][-1], 'restart')
         self.assertIn('1,None', out.getvalue())
 
     def test_restart_failure_is_visible(self):
@@ -77,6 +77,16 @@ class ModSecInstallTests(unittest.TestCase):
             self.cls.installModSecConfigs()
         self.assertNotIn('1,None', out.getvalue())
         self.assertIn('could not activate', out.getvalue())
+
+    def test_no_keyword_newer_than_python36(self):
+        # The panel runs on Python 3.6 on EL8, where subprocess.run() has
+        # neither capture_output nor text; either one stopped the install
+        # before the compatible module was in place.
+        tree = ast.parse(Path(__file__).with_name('modSec.py').read_text())
+        newer = sorted({keyword.arg for node in ast.walk(tree) if isinstance(node, ast.Call)
+                        for keyword in node.keywords if keyword.arg in ('capture_output', 'text')})
+        self.assertEqual([], newer)
+
 
 if __name__ == '__main__':
     unittest.main()
