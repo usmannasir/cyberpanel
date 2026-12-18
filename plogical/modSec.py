@@ -521,17 +521,21 @@ modsecurity_rules_file /usr/local/lsws/conf/modsec/rules.conf
                 pathTOOWASPFolder = os.path.join(virtualHostUtilities.Server_root, "conf/modsec/comodo")
                 extractLocation = os.path.join(virtualHostUtilities.Server_root, "conf/modsec")
 
-                if os.path.exists(pathTOOWASPFolder):
-                    shutil.rmtree(pathTOOWASPFolder)
-
                 if os.path.exists('comodo.tar.gz'):
                     os.remove('comodo.tar.gz')
 
                 command = "wget https://" + modSec.mirrorPath + "/modsec/comodo.tar.gz"
                 result = subprocess.call(shlex.split(command))
 
-                if result == 1:
+                # Rules already on the server stay until a complete archive has
+                # arrived: the configuration may still load them.
+                if result != 0 or not os.path.isfile('comodo.tar.gz') or not tarfile.is_tarfile('comodo.tar.gz'):
+                    if os.path.exists('comodo.tar.gz'):
+                        os.remove('comodo.tar.gz')
                     return 0
+
+                if os.path.exists(pathTOOWASPFolder):
+                    shutil.rmtree(pathTOOWASPFolder)
 
                 tar = tarfile.open('comodo.tar.gz')
                 tar.extractall(extractLocation)
@@ -569,7 +573,7 @@ modsecurity_rules_file /usr/local/lsws/conf/modsec/rules.conf
 
             if ProcessUtilities.decideServer() == ProcessUtilities.OLS:
                 if modSec.setupComodoRules() == 0:
-                    print('0, Unable to download Comodo Rules.')
+                    print('0, Unable to download Comodo Rules; nothing on this server was changed.')
                     return
 
                 owaspRulesConf = """modsecurity_rules_file /usr/local/lsws/conf/modsec/comodo/modsecurity.conf
