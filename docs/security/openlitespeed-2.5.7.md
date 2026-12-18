@@ -134,3 +134,54 @@ The published recovery tools for a vendor core beside the module
 and `STOCK_PROFILES` in `plogical/olsStockClassifier.py` still describe module
 2.7.7, the state they repair. A vendor core beside module 2.7.8 is repaired by
 an ordinary upgrade, which does not depend on the module version.
+
+## Core 2.5.8 and ModSecurity 3.0.18 (December 2026)
+
+Core 2.5.8 is the 2.5.7 core merged with the upstream OpenLiteSpeed 1.9.5
+release, which holds upstream's HTTP/2, HTTP/3 and LSAPI security fixes, and
+with the HTTP/3 library lsquic 4.12.1. BoringSSL with the X25519MLKEM768 key
+exchange, every other dependency and the module interface (`include/ls.h`) are
+unchanged, so module 2.7.8 is used as it is. zstd support is switched off at
+build time; no new library is needed.
+
+| Core | SHA-256 |
+|---|---|
+| [openlitespeed-2.5.8-x86_64-rhel8](https://cyberpanel.net/openlitespeed-2.5.8-x86_64-rhel8) | `7e4e05830ee934a75ae03234aa00f7730512cd0e51b2a47e234cf95824898341` |
+| [openlitespeed-2.5.8-crs-scopes-x86_64-rhel9](https://cyberpanel.net/openlitespeed-2.5.8-crs-scopes-x86_64-rhel9) | `5939c7e1be46f875158e8a2aad70f3e4ceed17872eb2a891c9c703deade0fb43` |
+| [openlitespeed-2.5.8-x86_64-rhel10](https://cyberpanel.net/openlitespeed-2.5.8-x86_64-rhel10) | `5ca855133e96f1fd1062939c9d97686e431a137e4fd22a901bfecb0546510e45` |
+| [openlitespeed-2.5.8-crs-scopes-x86_64-ubuntu](https://cyberpanel.net/openlitespeed-2.5.8-crs-scopes-x86_64-ubuntu) (Ubuntu 24.04 and 26.04) | `f2f20c9bd50bc24dc241a78461f02118eb14cbd171f93236e5f4fa936be0129f` |
+| [openlitespeed-2.5.8-jammy-x86_64-ubuntu](https://cyberpanel.net/openlitespeed-2.5.8-jammy-x86_64-ubuntu) (Ubuntu 22.04) | `348fe4e7f962556270eece2e7e4657e8dbb2608e729f814d2a28087788ad019d` |
+
+ModSecurity 3.0.18 is the official upstream release of 14 December 2026 with
+the same OpenLiteSpeed connector and the same CyberPanel patches as the 3.0.17
+modules. Two independent builds gave byte-identical files.
+
+| ModSecurity module | SHA-256 |
+|---|---|
+| [mod_security-3.0.18-x86_64-rhel8.so](https://cyberpanel.net/mod_security-3.0.18-x86_64-rhel8.so) | `334031c8ff71b8e4a0a33a0adcacce78e26ee2e306ba1141ee28e675c1808382` |
+| [mod_security-3.0.18-crs-x86_64-rhel9.so](https://cyberpanel.net/mod_security-3.0.18-crs-x86_64-rhel9.so) | `80d5bf95560f611600a39740309ecebbe63516a3d4d44108ebdbc91de864f070` |
+| [mod_security-3.0.18-x86_64-rhel10.so](https://cyberpanel.net/mod_security-3.0.18-x86_64-rhel10.so) | `35df338c6084034c50433310df277f954cf7d85052b04121e996d9f4ef804e67` |
+| [mod_security-3.0.18-crs-x86_64-ubuntu.so](https://cyberpanel.net/mod_security-3.0.18-crs-x86_64-ubuntu.so) (Ubuntu 22.04 and 24.04) | `a4e65b63574dd18dc59f8ea7a5e2247edcd0ec2f603415b00ab3f7216c6f6f37` |
+| [mod_security-3.0.18-crs-x86_64-ubuntu26.so](https://cyberpanel.net/mod_security-3.0.18-crs-x86_64-ubuntu26.so) (Ubuntu 26.04) | `c1b3b8f6ec1f6f4444496407d8bee8ae3a06db4f852e21e2c2010becf3d44164` |
+
+[Corresponding source and build recipes](https://cyberpanel.net/openlitespeed-2.5.8-source.tar.gz),
+SHA-256 `fce5375268746c0d4eff815790de54d19bc0701beb20a8ef01656d11ccfd6057`.
+
+An upgrade replaces core, module and ModSecurity in one transaction as before:
+the previous files are kept, the configuration is tested with the new set, and
+a failure puts the previous set back. The 2.5.7 cores and the 3.0.17 modules
+stay published under their own names. On Ubuntu 22.04,
+`openlitespeed-2.5.8-jammy-x86_64-ubuntu` enforces the same stock recovery
+policy as the two 2.5.7 Jammy cores, and a server with that policy accepts any
+of the three (`RECOVERED_JAMMY_BUNDLES` in `plogical/olsServiceControl.py`).
+
+With core 2.5.8 a PHP socket that a virtual host names as
+`UDS://tmp/lshttpd/<user>.sock` is created under `/usr/local/lsws/extapp-sock/`.
+The virtual host files are not changed, and the 2.5.7 core creates it in
+`/tmp/lshttpd/` again.
+
+The LiteSpeed package 1.9.6 starts its workers under a new account, `lswrkr`
+(`workerUser` in `httpd_config.conf`), and leaves the swap folders under
+`/tmp/lshttpd/swap` to it. The CyberPanel cores do not use that setting and
+run their workers as the configured `user`, so the installer and every upgrade
+give those folders back to that user (`plogical/olsSwapRepair.py`).
