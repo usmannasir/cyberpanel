@@ -30,7 +30,7 @@ class StagedUpgradeHelperTests(unittest.TestCase):
         for name in ('plogical/upgrade.py', 'cyberpanel_version.py',
                      'cyberpanel_firewall_migration.py', 'lscpd_binary.py',
                      'plogical/olsSecurityAssets.py', 'plogical/olsParserRecovery.py',
-                     'plogical/olsStockClassifier.py', 'plogical/olsNativeValidation.py',
+                     'plogical/olsStockClassifier.py', 'plogical/olsNativeValidation.py', 'plogical/olsSwapRepair.py',
                      'plogical/olsServiceControl.py', 'plogical/olsWatchdog.py', 'CPScripts/watchdog.sh'):
             target = self.release / name
             target.parent.mkdir(parents=True, exist_ok=True)

@@ -1880,6 +1880,9 @@ fi
 if grep -q 'olsStockClassifier.py' upgrade.py; then
   Download_Upgrade_Source "plogical/olsStockClassifier.py" "olsStockClassifier.py" "^def stock_recovery_hint(" || exit 1
 fi
+if grep -q 'olsSwapRepair.py' upgrade.py; then
+  Download_Upgrade_Source "plogical/olsSwapRepair.py" "olsSwapRepair.py" "^def repair(" || exit 1
+fi
 
 if [[ "$Server_Country" = "CN" ]] ; then
   sed -i 's|git clone https://github.com/usmannasir/cyberpanel|echo git cloned|g' upgrade.py
