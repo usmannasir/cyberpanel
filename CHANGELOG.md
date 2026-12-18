@@ -369,6 +369,13 @@ changing anything and leave one copy of each Python package in the panel.
   login attempt at once with status 429 and a `Retry-After` time. Before,
   OpenLiteSpeed waited 2 to 15 seconds first, and other visitors served by
   the same process waited with it.
+- On Ubuntu 22.04 the upgrade stopped with "Reviewed controller requires the
+  exact recovered Jammy bundle" (code 78), every time, on a server that runs
+  the standard OpenLiteSpeed package beside the CyberPanel module and whose
+  OpenLiteSpeed control script was changed to wait for a clean stop. The
+  stopped upgrade changed nothing on the server. The upgrade now restores
+  the CyberPanel build of OpenLiteSpeed on such a server by itself and
+  completes; no manual step is needed.
 
 ## v3.0.21 (build 21) — 2026-11-25
 
