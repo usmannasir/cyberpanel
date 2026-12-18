@@ -353,6 +353,22 @@ changing anything and leave one copy of each Python package in the panel.
   wrong user. A restore no longer needs the licence service, except for a
   website that ran on Apache, which needs the paid add-on. Such a restore now
   reports the problem within seconds.
+- Websites could stop answering on a server that has a licence for the paid
+  web server features and cannot reach our licence service: every visit
+  waited for the licence check, for a minute or longer, and a restart of
+  OpenLiteSpeed helped for a few seconds only. Servers without such a licence
+  were not affected. The CyberPanel module for OpenLiteSpeed (now 2.7.8)
+  checks the licence in the background, and a visit never waits for it. The
+  update installs the new module and restarts OpenLiteSpeed once, as every
+  update does.
+- While the licence service cannot be reached, the paid `.htaccess` features
+  of a licensed server, access rules and password protection of folders
+  included, now stay on for up to seven days after the last successful check.
+  Before, they went off after one day.
+- Brute-force protection with the `throttle` action answers a throttled
+  login attempt at once with status 429 and a `Retry-After` time. Before,
+  OpenLiteSpeed waited 2 to 15 seconds first, and other visitors served by
+  the same process waited with it.
 
 ## v3.0.21 (build 21) — 2026-11-25
 
