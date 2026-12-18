@@ -60,7 +60,8 @@ class ReleaseConsumerTests(unittest.TestCase):
 
     def test_jammy_retains_its_r1_pair_and_both_exact_previous_ubuntu_pairs(self):
         target = load_modsec()
-        jammy_r1 = dict(target.MODSEC_COMPATIBLE['ubuntu22'],
+        # The jammy-r1 core was released with ModSecurity 3.0.17 only and keeps that pair.
+        jammy_r1 = dict(target.MODSEC_PREVIOUS['ubuntu'][0],
                         core_sha256='863687f29a529d379224fe32115d9326028038dd2d38e5aac26ddb4bc5a3bf55')
         self.assertEqual(target.MODSEC_PREVIOUS['ubuntu22'], (
             jammy_r1, target.MODSEC_PREVIOUS['ubuntu'][0], target.MODSEC_PREVIOUS['ubuntu'][1]))

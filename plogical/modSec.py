@@ -22,23 +22,23 @@ class modSec:
 
     # Compatible ModSecurity binaries (built against custom OLS headers)
     # These prevent ABI incompatibility crashes (Signal 11/SIGSEGV)
-    MODSEC_COMPATIBLE = {'rhel8': {'url': 'https://cyberpanel.net/mod_security-2.5.6-x86_64-rhel8.so',
-               'sha256': '12b5139447af8c5a17a9d278746f0d5f20e90e2a620951a15e4945ab0a75f708',
+    MODSEC_COMPATIBLE = {'rhel8': {'url': 'https://cyberpanel.net/mod_security-3.0.18-x86_64-rhel8.so',
+               'sha256': '334031c8ff71b8e4a0a33a0adcacce78e26ee2e306ba1141ee28e675c1808382',
                'core_sha256': 'eae983e9f4e5aa0535687a30e9714d2d337b21308e14b30b62975b0133292aa9'},
-     'rhel9': {'url': 'https://cyberpanel.net/mod_security-crs-scopes-x86_64-rhel9.so',
-               'sha256': 'e45ab08d016a22b5cb3ae4a10babeb848a1a6a8f14c9bc49d288a25462f872f1',
+     'rhel9': {'url': 'https://cyberpanel.net/mod_security-3.0.18-crs-x86_64-rhel9.so',
+               'sha256': '80d5bf95560f611600a39740309ecebbe63516a3d4d44108ebdbc91de864f070',
                'core_sha256': 'd31b655414891f19dfe42aa5d332432ef60b9cf31a3aad2c01b47c3440e26052'},
-     'rhel10': {'url': 'https://cyberpanel.net/mod_security-2.5.6-x86_64-rhel10.so',
-                'sha256': 'a6748193c53193accdba1799019a1149fa6fbddc4bca847f1a6361450b006bde',
+     'rhel10': {'url': 'https://cyberpanel.net/mod_security-3.0.18-x86_64-rhel10.so',
+                'sha256': '35df338c6084034c50433310df277f954cf7d85052b04121e996d9f4ef804e67',
                 'core_sha256': '840abf736ab4f76879595c1861fa025cc7e5a515f9f78ce6fcd775f83a45e880'},
-     'ubuntu': {'url': 'https://cyberpanel.net/mod_security-crs-scopes-x86_64-ubuntu.so',
-                'sha256': '62e0feec6a3914e889750cef4e07942db21ba35c77ffa83c86f707e4d4463fbe',
+     'ubuntu': {'url': 'https://cyberpanel.net/mod_security-3.0.18-crs-x86_64-ubuntu.so',
+                'sha256': 'a4e65b63574dd18dc59f8ea7a5e2247edcd0ec2f603415b00ab3f7216c6f6f37',
                 'core_sha256': '404fcb6dfd57a203d29991025dbe775fec3698e94d62170ee90bb479ad527d2b'},
-     'ubuntu26': {'url': 'https://cyberpanel.net/mod_security-crs-scopes-x86_64-ubuntu26.so',
-                  'sha256': '3f6711cb51fe2fb896a54582d01d19f92f48fabc89b43a07667af54c42115153',
+     'ubuntu26': {'url': 'https://cyberpanel.net/mod_security-3.0.18-crs-x86_64-ubuntu26.so',
+                  'sha256': 'c1b3b8f6ec1f6f4444496407d8bee8ae3a06db4f852e21e2c2010becf3d44164',
                   'core_sha256': '404fcb6dfd57a203d29991025dbe775fec3698e94d62170ee90bb479ad527d2b'},
-     'ubuntu22': {'url': 'https://cyberpanel.net/mod_security-crs-scopes-x86_64-ubuntu.so',
-                  'sha256': '62e0feec6a3914e889750cef4e07942db21ba35c77ffa83c86f707e4d4463fbe',
+     'ubuntu22': {'url': 'https://cyberpanel.net/mod_security-3.0.18-crs-x86_64-ubuntu.so',
+                  'sha256': 'a4e65b63574dd18dc59f8ea7a5e2247edcd0ec2f603415b00ab3f7216c6f6f37',
                   'core_sha256': '3cf1fa648c024f472e0c646544794a9d1b34dc44c7ed56697c1a4bd33ff7fa36'}}
 
     # Accept the previous official pair on installations awaiting upgrade.
