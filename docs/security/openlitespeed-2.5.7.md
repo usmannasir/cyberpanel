@@ -92,3 +92,45 @@ that policy accept either of the two Jammy cores.
 
 [Corresponding source and build recipe](https://cyberpanel.net/openlitespeed-2.5.7-pq-source.tar.gz),
 SHA-256 `57f1ef40202d70be01a1974b7c6704218157df8e38eee2d52ee8de24c266ae19`.
+
+## Module 2.7.8 (December 2026)
+
+Module 2.7.7 asked the licence service from inside requests. On a server with
+a licence file (`/usr/local/lsws/cyberpanel_ols.license`) whose licence service
+could not be reached, the time of the failed check was not kept, so every
+request asked again, up to seven times ten seconds, in the worker that serves
+all visitors: websites stopped answering. Servers without a licence file never
+contact the service and were not affected.
+
+Module 2.7.8 checks the licence in the background, in a short-lived process of
+its own, and a request only reads the last known answer. A valid answer is kept
+for seven days while the service cannot be reached. A server start waits for
+the service at most five seconds, and only when there is no usable answer from
+before. Brute-force protection with the `throttle` action answers 429 with
+`Retry-After` at once instead of waiting in the worker.
+
+The module is built from `cyberpanel_ols` 2.7.8 against the same core headers
+as 2.7.7 (`ls.h` SHA-256
+`a969e1bacc9eb842bd88f476654d1c849604b2dfd087656fd701523a123344cc`). Cores and
+ModSecurity bytes are unchanged. The unchanged 2.7.7 source, rebuilt the same
+way, gives the code and data of the published 2.7.7 files on all four
+platforms, so the files below differ from them by this change only.
+
+| Module | SHA-256 |
+|---|---|
+| [cyberpanel_ols-2.7.8-x86_64-rhel8.so](https://cyberpanel.net/cyberpanel_ols-2.7.8-x86_64-rhel8.so) | `a4495c80084c438d9b5f1d2d4d2d537ba66b8b943d872078a14f85a3f95cc80e` |
+| [cyberpanel_ols-2.7.8-x86_64-rhel9.so](https://cyberpanel.net/cyberpanel_ols-2.7.8-x86_64-rhel9.so) | `1f0496d2f215b17bd112bf0726b3b46bdcca5c18bf7c60a6b51fb864b0d881ff` |
+| [cyberpanel_ols-2.7.8-x86_64-rhel10.so](https://cyberpanel.net/cyberpanel_ols-2.7.8-x86_64-rhel10.so) | `9c1618427656ff4cb8054ca6e5e71797dc56ad862e22f339afc287006441e389` |
+| [cyberpanel_ols-2.7.8-x86_64-ubuntu.so](https://cyberpanel.net/cyberpanel_ols-2.7.8-x86_64-ubuntu.so) (Ubuntu 22.04, 24.04 and 26.04) | `fbaed61e46f327e98d78c58e58bf0ee1abed7cf7f4863ac884de033536ddcc7f` |
+
+An upgrade replaces the module in the same transaction as before: the previous
+files are kept, the configuration is tested with the new set, and a failure
+puts the previous set back. On Ubuntu 22.04 servers with the stock recovery
+policy, the post-quantum Jammy core with module 2.7.8 is the third accepted
+bundle (`RECOVERED_JAMMY_BUNDLES` in `plogical/olsServiceControl.py`).
+
+The published recovery tools for a vendor core beside the module
+(`install-module-2.5.7-jammy-r1.sh`, `ols-stock-classifier-2.5.7-jammy-r1.py`)
+and `STOCK_PROFILES` in `plogical/olsStockClassifier.py` still describe module
+2.7.7, the state they repair. A vendor core beside module 2.7.8 is repaired by
+an ordinary upgrade, which does not depend on the module version.

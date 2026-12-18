@@ -196,10 +196,13 @@ class SplitStateTests(unittest.TestCase):
                     self.state(1, self.default_output())
 
     def test_old_files_are_never_fingerprinted(self):
-        for core, module in ((b'vendor 1.9.3', b'paired ' + MARKER), (b'vendor 1.9.9 not yet released', b'2.7.6 ' + MARKER)):
+        for core, module, version in ((b'vendor 1.9.3', b'paired ' + MARKER, 'v2.7.6'),
+                                      (b'vendor 1.9.9 not yet released', b'2.7.6 ' + MARKER, 'v2.7.6'),
+                                      (b'vendor 1.9.4', b'2.7.8 ' + MARKER, 'v2.7.8')):
             self.core.write_bytes(core)
             self.module.write_bytes(module)
-            output = self.default_output().replace('v2.7.7', 'v2.7.6')
+            output = self.default_output().replace('v2.7.7', version)
+            self.assertIn(version, output)
             self.assertIsNotNone(self.state(1, output))
 
     def run_cli(self, returncode, output, *extra):
