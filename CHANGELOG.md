@@ -376,6 +376,35 @@ changing anything and leave one copy of each Python package in the panel.
   stopped upgrade changed nothing on the server. The upgrade now restores
   the CyberPanel build of OpenLiteSpeed on such a server by itself and
   completes; no manual step is needed.
+- Security: the CyberPanel build of OpenLiteSpeed is now 2.5.8. It brings
+  the security fixes of the upstream OpenLiteSpeed 1.9.5 release for HTTP/2,
+  HTTP/3 and PHP (LSAPI) handling, and version 4.12.1 of the HTTP/3 library,
+  which closes five upstream advisories. All supported systems get it. The
+  update installs it together with the module and ModSecurity as one checked
+  set, keeps the previous files and restarts OpenLiteSpeed once, as every
+  update does.
+- Security: ModSecurity is now 3.0.18, the upstream release of 14 December
+  2026, which fixes 18 security advisories. In our tests no request that
+  passed with 3.0.17 was blocked with 3.0.18, with the panel's default rule
+  and with the OWASP rules. A website with hand-written rules can behave
+  differently where the upstream release changed how a rule is evaluated.
+- With OpenLiteSpeed 2.5.8 the PHP socket of a website is created under
+  `/usr/local/lsws/extapp-sock/` instead of `/tmp/lshttpd/`. Websites and
+  their configuration files are not changed by this.
+- On AlmaLinux 8, 9 and 10, uploads and other large requests failed about
+  two times in three with status 500 ("Failed to obtain or reinitialize
+  VMemBuf" in the OpenLiteSpeed error log) on servers set up with the
+  LiteSpeed package 1.9.6: that package left the upload swap folders under
+  `/tmp/lshttpd/swap` to an account that OpenLiteSpeed does not run as. The
+  installer and every upgrade now give these folders back to the right
+  account.
+- On AlmaLinux 8, installing ModSecurity from the panel failed and could
+  leave the websites of the server unreachable. It installs now.
+- Installing the Comodo rules while their download fails no longer removes
+  Comodo rules that are already installed; the panel says that the download
+  failed and that nothing on the server was changed. The download source of
+  these rules is not available at present, so a new installation of them
+  fails. The OWASP rules are not affected.
 
 ## v3.0.21 (build 21) — 2026-11-25
 
