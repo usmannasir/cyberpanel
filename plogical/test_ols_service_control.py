@@ -188,6 +188,81 @@ class RecoveredJammyControllerTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             service.controller()
 
+    def vendor_state(self):
+        """A vendor core and WAF beside the CyberPanel module, as a package update leaves them: no policy yet."""
+        (self.root / control.RECOVERY_POLICY_NAME).unlink()
+        self.hashes[b'vendor core'] = 'a' * 64
+        self.hashes[b'vendor waf'] = 'b' * 64
+        (self.root / self.files[0]).write_bytes(b'vendor core')
+        (self.root / self.files[2]).write_bytes(b'vendor waf')
+        return ('a' * 64, control.RECOVERED_JAMMY_BUNDLE[1], 'b' * 64)
+
+    def test_repair_of_a_vendor_core_admits_the_reviewed_controller_for_that_exchange_only(self):
+        installed = self.vendor_state()
+        new = control.RECOVERED_JAMMY_PQ_278_BUNDLE
+        # An ordinary upgrade still refuses this state, and so does a repair without its bound policy.
+        with self.assertRaisesRegex(RuntimeError, 'exact recovered Jammy bundle'):
+            control.OLSService(self.root).authorize_recovered_jammy_controller(new)
+        with self.assertRaisesRegex(RuntimeError, 'exact recovered Jammy bundle'):
+            control.OLSService(self.root).authorize_recovered_jammy_controller(new, repairing=True)
+        service = control.OLSService(self.root)
+        policy = control.RecoveryPolicy(self.root)
+        service.bind_recovery_policy(policy, installed[0], new[0])
+        service.authorize_recovered_jammy_controller(new, repairing=True)
+        self.assertEqual(service.unit, 'lshttpd.service')
+        service.controller()  # the stop sees the vendor files
+        self.assertTrue(service.reviewed_bundle_complete())
+        policy.apply()
+        self.hashes[b'jammy-pq core'] = new[0]
+        self.hashes[b'module 2.7.8'] = new[1]
+        (self.root / self.files[0]).write_bytes(b'jammy-pq core')
+        service.controller()  # a partial placement may be inspected,
+        self.assertFalse(service.reviewed_bundle_complete())  # but is never complete
+        (self.root / self.files[1]).write_bytes(b'module 2.7.8')
+        (self.root / self.files[2]).write_bytes(self.files[2].encode())
+        service.controller()  # the start sees the recovered bundle
+        self.assertTrue(service.reviewed_bundle_complete())
+        # From here on it is an ordinary recovered server.
+        control.OLSService(self.root).authorize_recovered_jammy_controller()
+
+    def test_repair_grant_is_bound_to_the_installed_core_and_an_exact_candidate(self):
+        installed = self.vendor_state()
+        new = control.RECOVERED_JAMMY_PQ_278_BUNDLE
+        mixed = (new[0], '1' * 64, new[2])
+        for original, candidate in ((installed[0], mixed), ('c' * 64, new)):
+            with self.subTest(original=original, candidate=candidate):
+                service = control.OLSService(self.root)
+                service.bind_recovery_policy(control.RecoveryPolicy(self.root), original, new[0])
+                with self.assertRaisesRegex(RuntimeError, 'exact recovered Jammy bundle'):
+                    service.authorize_recovered_jammy_controller(candidate, repairing=True)
+        # The policy bound for another candidate core does not admit this one.
+        service = control.OLSService(self.root)
+        service.bind_recovery_policy(control.RecoveryPolicy(self.root), installed[0],
+                                     control.RECOVERED_JAMMY_BUNDLE[0])
+        with self.assertRaisesRegex(RuntimeError, 'exact recovered Jammy bundle'):
+            service.authorize_recovered_jammy_controller(new, repairing=True)
+        # A changed file after the grant is neither the vendor file nor the new one.
+        service = control.OLSService(self.root)
+        service.bind_recovery_policy(control.RecoveryPolicy(self.root), installed[0], new[0])
+        service.authorize_recovered_jammy_controller(new, repairing=True)
+        (self.root / self.files[2]).write_bytes(b'another waf')
+        with self.assertRaises(RuntimeError):
+            service.controller()
+
+    def test_repair_grant_is_not_for_a_recovered_bundle_or_another_controller(self):
+        new = control.RECOVERED_JAMMY_PQ_278_BUNDLE
+        # Installed jammy-r1 with its policy: an ordinary exchange, never a repair.
+        service = control.OLSService(self.root)
+        service.bind_recovery_policy(control.RecoveryPolicy(self.root), control.RECOVERED_JAMMY_BUNDLE[0], new[0])
+        with self.assertRaisesRegex(RuntimeError, 'exact recovered Jammy bundle'):
+            service.authorize_recovered_jammy_controller(new, repairing=True)
+        # The vendor controller needs no grant, repairing or not.
+        self.vendor_state()
+        (self.root / 'bin/lswsctrl.open').write_bytes(b'vendor-controller')
+        service = control.OLSService(self.root)
+        service.authorize_recovered_jammy_controller(new, repairing=True)
+        self.assertIsNone(service.unit)
+
 
 @unittest.skipUnless(os.geteuid() == 0, 'requires root-owned policy fixture')
 class StockRecoveryPolicyTests(unittest.TestCase):
