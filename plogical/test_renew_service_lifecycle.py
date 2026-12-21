@@ -26,6 +26,7 @@ class RenewalServiceTests(unittest.TestCase):
         self.websites.objects.filter.return_value = []
         self.children.objects.all.return_value = []
         self.exists = Mock(return_value=True)
+        self.ftp = Mock(return_value='unchanged')
         self.cert = Mock()
         self.cert.get_notAfter.return_value = (datetime.now() + timedelta(days=60)).strftime('%Y%m%d%H%M%SZ').encode()
         self.cert.get_issuer.return_value.get_components.return_value = [(b'C', b'US'), (b'O', b"Let's Encrypt")]
@@ -34,6 +35,7 @@ class RenewalServiceTests(unittest.TestCase):
             logging=Mock(), virtualHostUtilities=SimpleNamespace(issueSSL=self.issuer),
             ProcessUtilities=SimpleNamespace(normalExecutioner=self.execute),
             Websites=self.websites, ChildDomains=self.children, time=Mock(),
+            refresh_ftp_certificate=self.ftp,
             OpenSSL=SimpleNamespace(crypto=SimpleNamespace(Error=ValueError, FILETYPE_PEM=1, load_certificate=Mock(return_value=self.cert))),
             open=mock_open(read_data=b'certificate'))
         self.renew = load_definition(ROOT / 'plogical/renew.py', 'Renew', self.ns)()
@@ -69,6 +71,32 @@ class RenewalServiceTests(unittest.TestCase):
     def test_empty_run_restarts_nothing(self):
         self.renew.SSLObtainer()
         self.execute.assert_not_called()
+
+    def test_every_run_gives_ftp_the_hostname_certificate_once_after_the_renewals(self):
+        # acme.sh renews on its own days, so the copy Pure-FTPd holds is compared on every run.
+        self.websites.objects.filter.return_value = [SimpleNamespace(domain='host.example.test', adminEmail='admin@example.test')]
+        seen = []
+        with patch.object(self.renew, '_check_and_renew_ssl', side_effect=lambda *a, **k: seen.append(self.ftp.called) or True):
+            self.renew.SSLObtainer()
+        self.assertEqual(seen, [False])
+        self.assertEqual(self.ftp.call_count, 1)
+        self.assertFalse(any('ftp' in call[0][0] for call in self.execute.call_args_list))
+
+    def test_ftp_certificate_is_checked_when_the_website_pass_fails(self):
+        self.websites.objects.filter.side_effect = RuntimeError('database away')
+        self.renew.SSLObtainer()
+        self.assertEqual(self.ftp.call_count, 1)
+
+    def test_ftp_certificate_failure_stays_inside_the_run(self):
+        self.ftp.side_effect = RuntimeError('certificate file could not be written')
+        self.renew.SSLObtainer()
+        self.assertIn('certificate file could not be written', self.ns['logging'].writeToFile.call_args[0][0])
+        self.execute.assert_not_called()
+
+    def test_ftp_messages_reach_the_panel_log(self):
+        self.ftp.side_effect = lambda log: log('Pure-FTPd uses the certificate of host.example.test.')
+        self.renew.SSLObtainer()
+        self.ns['logging'].writeToFile.assert_called_with('Pure-FTPd uses the certificate of host.example.test.', 0)
 
     def test_no_change_run_restarts_nothing(self):
         self.websites.objects.filter.return_value = [SimpleNamespace(domain='example.test', adminEmail='admin@example.test')]

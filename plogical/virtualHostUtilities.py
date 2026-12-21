@@ -35,6 +35,7 @@ from ApachController.ApacheVhosts import ApacheVhost
 from managePHP.phpManager import PHPManager
 from plogical.domainAliasUtilities import add_http_alias_mapping, remove_alias_from_map_line
 from plogical import patternForwardingMap
+from plogical.ftpConfiguration import refresh_ftp_certificate
 
 try:
     from websiteFunctions.models import Websites, ChildDomains, aliasDomains, WPSites, WPStaging
@@ -1236,6 +1237,12 @@ class virtualHostUtilities:
             command = 'ln -s %s %s' % (pathToStoreSSLPrivKey, destPrivKey)
             ProcessUtilities.executioner(command)
 
+            ## Pure-FTPd loads its own copy of the certificate; without it FTP clients
+            ## are shown a self-signed certificate. This never fails the issuance.
+            try:
+                refresh_ftp_certificate(log=logging.CyberCPLogFileWriter.writeToFile)
+            except BaseException as msg:
+                logging.CyberCPLogFileWriter.writeToFile(str(msg) + "  [issueSSLForHostName:FTP certificate]")
 
             if skipLSCPDRestart:
                 pass

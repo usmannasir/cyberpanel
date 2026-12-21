@@ -26,6 +26,7 @@ import os
 
 from plogical.processUtilities import ProcessUtilities
 from plogical.ftpConfiguration import pure_ftpd_service_name, write_chroot_everyone, ftp_user_name_prefix
+from plogical.ftpConfiguration import refresh_ftp_certificate
 import argparse
 
 class FTPManager:
@@ -649,6 +650,13 @@ class FTPManager:
             if self.installPureFTPDConfigurations(settings.DATABASES['default']['PASSWORD']) == 0:
                 logging.CyberCPLogFileWriter.statusWriter(self.extraArgs['tempStatusPath'], 'installPureFTPDConfigurations failed. [404].')
                 return 0
+
+            # The reset wrote the installer's self-signed FTP certificate again. A server
+            # with a hostname certificate gets that one back; this never fails the reset.
+            try:
+                refresh_ftp_certificate(log=logging.CyberCPLogFileWriter.writeToFile)
+            except BaseException as msg:
+                logging.CyberCPLogFileWriter.writeToFile(str(msg) + ' [ResetFTPConfigurations:FTP certificate]')
 
             if self.startPureFTPD() == 0:
                 logging.CyberCPLogFileWriter.statusWriter(self.extraArgs['tempStatusPath'],

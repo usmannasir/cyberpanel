@@ -1,4 +1,9 @@
+import base64
 import os
+import re
+import stat
+import subprocess
+import tempfile
 
 
 def pure_ftpd_service_name(distro, ubuntu_distros):
@@ -30,3 +35,210 @@ def stored_ftp_user_name(panel_user_name, requested_name, api):
     if api == '0':
         return ftp_user_name_prefix(panel_user_name) + requested_name
     return requested_name
+
+
+PURE_FTPD_SERVICES = ('pure-ftpd-mysql', 'pure-ftpd')
+# OpenSSL ignores text before the first PEM block. This text marks the copy the panel wrote.
+FTP_CERTIFICATE_MARK = b'# Written by CyberPanel'
+FTP_CERTIFICATE_NOTE = (FTP_CERTIFICATE_MARK + b": a copy of the certificate of this server's hostname.\n"
+                        b"# It is replaced when that certificate is renewed.\n")
+
+
+def hostname_certificate(root='/'):
+    """Certificate chain and key files of the server's hostname certificate, or None.
+
+    Issuing the hostname certificate links the panel's own certificate and key to
+    /etc/letsencrypt/live/<hostname>/. Until then they are the installer's self-signed files.
+    """
+    live = os.path.join(root, 'etc/letsencrypt/live')
+    files = []
+    for link, name in (('usr/local/lscp/conf/cert.pem', 'fullchain.pem'),
+                       ('usr/local/lscp/conf/key.pem', 'privkey.pem')):
+        link = os.path.join(root, link)
+        if not os.path.islink(link):
+            return None
+        target = os.path.normpath(os.path.join(os.path.dirname(link), os.readlink(link)))
+        if (os.path.dirname(os.path.dirname(target)) != live or os.path.basename(target) != name
+                or not os.path.isfile(target)):
+            return None
+        files.append(target)
+    if os.path.dirname(files[0]) != os.path.dirname(files[1]):
+        return None
+    return files[0], files[1]
+
+
+def _first_certificate(pem):
+    """The first certificate of a PEM file as DER bytes, or None."""
+    found = re.search(b'-----BEGIN CERTIFICATE-----(.+?)-----END CERTIFICATE-----', pem, re.S)
+    if not found:
+        return None
+    try:
+        return base64.b64decode(found.group(1)) or None
+    except ValueError:
+        return None
+
+
+def _panel_may_replace(existing, hostname_chain):
+    """Whether a Pure-FTPd certificate file is the panel's to replace.
+
+    It is when the panel wrote it, when it holds the self-signed certificate of the installer
+    (and of "Reset FTP"), when it holds the hostname certificate itself, copied by hand, or
+    when it holds no certificate at all. Any other certificate was put there by the
+    administrator and stays.
+    """
+    if existing.startswith(FTP_CERTIFICATE_MARK):
+        return True
+    certificate = _first_certificate(existing)
+    if certificate is None or certificate == _first_certificate(hostname_chain):
+        return True
+    return b'www.example.com' in certificate and b'Denial' in certificate
+
+
+def _certificate_setting(config):
+    """The active CertFile or CertFileAndKey line of a pure-ftpd.conf: (keyword, value) or None."""
+    for line in config.splitlines():
+        words = line.strip().split(None, 1)
+        if words and words[0].lower() in ('certfile', 'certfileandkey'):
+            return words[0].lower(), (words[1].strip().strip('"\'') if len(words) > 1 else '')
+    return None
+
+
+def _with_certificate_setting(config, path):
+    """The same pure-ftpd.conf with a CertFile line, placed after its TLS line."""
+    setting = 'CertFile                    %s\n' % path
+    lines = config.splitlines(True)
+    for index, line in enumerate(lines):
+        if line.split(None, 1)[:1] == ['TLS']:
+            if not line.endswith('\n'):
+                lines[index] = line + '\n'
+            lines.insert(index + 1, setting)
+            return ''.join(lines)
+    if config and not config.endswith('\n'):
+        config += '\n'
+    return config + setting
+
+
+def _write_whole_file(path, data, mode, owner=None, check=None):
+    """Replace a file in one step, so that a reader never finds half of it."""
+    descriptor, temporary = tempfile.mkstemp(prefix='.cyberpanel-', dir=os.path.dirname(path))
+    try:
+        with os.fdopen(descriptor, 'wb') as handle:
+            os.fchmod(handle.fileno(), mode)
+            if owner is not None:
+                os.fchown(handle.fileno(), owner[0], owner[1])
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if check is not None:
+            check(temporary)
+        os.replace(temporary, path)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+
+
+def _loads_in_openssl(path):
+    """Raise unless OpenSSL, which Pure-FTPd uses too, loads the certificate with its key."""
+    import ssl
+    ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(path)
+
+
+def _systemctl(*arguments):
+    try:
+        return subprocess.call(('systemctl',) + arguments, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=180)
+    except (OSError, subprocess.TimeoutExpired):
+        return 1
+
+
+def refresh_ftp_certificate(log=None, run=None, root='/'):
+    """Give Pure-FTPd the certificate of the server's hostname; returns what happened.
+
+    Pure-FTPd loads one file that holds the key and the certificate chain. The Debian and
+    Ubuntu packages read /etc/ssl/private/pure-ftpd.pem and have no setting for another place.
+    The AlmaLinux package reads a self-signed file of its own unless pure-ftpd.conf names one
+    with CertFile. So the panel writes a copy of the hostname certificate to that first place
+    and, where pure-ftpd.conf is read, points CertFile at it.
+
+    Nothing changes on a server without a hostname certificate. Nothing the administrator set
+    up is replaced: another CertFile or CertFileAndKey line, or another certificate already in
+    the file. A running server is restarted only when the file or the setting changed, and when
+    it does not come back the previous file and setting are put back.
+    """
+    log = log or (lambda message: None)
+    run = run or _systemctl
+    files = hostname_certificate(root)
+    if files is None:
+        return 'no hostname certificate'
+    hostname = os.path.basename(os.path.dirname(files[0]))
+    target = os.path.join(root, 'etc/ssl/private/pure-ftpd.pem')
+    config_path = os.path.join(root, 'etc/pure-ftpd/pure-ftpd.conf')
+
+    old_config = new_config = None
+    if not os.path.exists(os.path.join(root, 'usr/sbin/pure-ftpd-wrapper')):
+        # No Debian wrapper: the server is started with pure-ftpd.conf.
+        if not os.path.isfile(config_path):
+            return 'no FTP server'
+        # Read as it is on disk, whatever the locale: the weekly run has none set.
+        with open(config_path, encoding='utf-8', errors='surrogateescape', newline='') as handle:
+            old_config = handle.read()
+        setting = _certificate_setting(old_config)
+        if setting is None:
+            new_config = _with_certificate_setting(old_config, target)
+        elif setting != ('certfile', target):
+            log('Pure-FTPd keeps the certificate named in %s; the certificate of %s was not given to it.'
+                % (config_path, hostname))
+            return 'own certificate kept'
+
+    with open(files[1], 'rb') as handle:
+        key = handle.read().strip()
+    with open(files[0], 'rb') as handle:
+        chain = handle.read().strip()
+    bundle = FTP_CERTIFICATE_NOTE + key + b'\n' + chain + b'\n'
+    old_bundle = None
+    if os.path.lexists(target):
+        if os.path.islink(target) or not os.path.isfile(target):
+            log('Pure-FTPd keeps its certificate: %s is not a plain file.' % target)
+            return 'own certificate kept'
+        with open(target, 'rb') as handle:
+            old_bundle = handle.read()
+    if old_bundle == bundle and new_config is None:
+        return 'unchanged'
+    if old_bundle is not None and old_bundle != bundle and not _panel_may_replace(old_bundle, chain):
+        log('Pure-FTPd keeps the certificate an administrator put in %s; the certificate of %s was not '
+            'given to it.' % (target, hostname))
+        return 'own certificate kept'
+
+    if old_bundle != bundle:
+        if not os.path.isdir(os.path.dirname(target)):
+            os.makedirs(os.path.dirname(target), mode=0o700)
+        try:
+            _write_whole_file(target, bundle, 0o600, check=_loads_in_openssl)
+        except (OSError, ValueError) as error:
+            # ssl.SSLError is an OSError: the key and the certificate did not load together.
+            log('The certificate of %s was not given to Pure-FTPd: %s' % (hostname, error))
+            return 'hostname certificate not usable'
+    if new_config is not None:
+        found = os.stat(config_path)
+        _write_whole_file(config_path, new_config.encode('utf-8', 'surrogateescape'),
+                          stat.S_IMODE(found.st_mode), (found.st_uid, found.st_gid))
+
+    service = next((name for name in PURE_FTPD_SERVICES if run('is-active', '--quiet', name) == 0), None)
+    if service is not None and not (run('restart', service) == 0 and run('is-active', '--quiet', service) == 0):
+        if old_bundle is None:
+            os.unlink(target)
+        elif old_bundle != bundle:
+            _write_whole_file(target, old_bundle, 0o600)
+        if new_config is not None:
+            _write_whole_file(config_path, old_config.encode('utf-8', 'surrogateescape'),
+                              stat.S_IMODE(found.st_mode), (found.st_uid, found.st_gid))
+        run('restart', service)
+        log('Pure-FTPd did not start with the certificate of %s; its previous certificate was put back.'
+            % hostname)
+        return 'previous certificate put back'
+    log('Pure-FTPd uses the certificate of %s%s.'
+        % (hostname, '' if service else ' from its next start (it is not running)'))
+    return 'updated'
