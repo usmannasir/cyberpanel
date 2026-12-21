@@ -27,6 +27,7 @@ import os
 from plogical.processUtilities import ProcessUtilities
 from plogical.ftpConfiguration import pure_ftpd_service_name, write_chroot_everyone, ftp_user_name_prefix
 from plogical.ftpConfiguration import refresh_ftp_certificate
+from plogical.ftpConfiguration import match_password_setting, stores_crypt_passwords
 import argparse
 
 class FTPManager:
@@ -650,6 +651,17 @@ class FTPManager:
             if self.installPureFTPDConfigurations(settings.DATABASES['default']['PASSWORD']) == 0:
                 logging.CyberCPLogFileWriter.statusWriter(self.extraArgs['tempStatusPath'], 'installPureFTPDConfigurations failed. [404].')
                 return 0
+
+            # The reset wrote the panel's file for Pure-FTPd again, and it says "MYSQLCrypt md5".
+            # Where FTP passwords are stored as SHA-512 crypt hashes, Pure-FTPd then refuses
+            # every FTP login. installPureFTPDConfigurations changes the line on Ubuntu 22.04
+            # and later only; this changes it on every such system (AlmaLinux 9 and later).
+            # It never fails the reset.
+            try:
+                match_password_setting(stores_crypt_passwords(ProcessUtilities),
+                                       log=logging.CyberCPLogFileWriter.writeToFile)
+            except BaseException as msg:
+                logging.CyberCPLogFileWriter.writeToFile(str(msg) + ' [ResetFTPConfigurations:FTP password setting]')
 
             # The reset wrote the installer's self-signed FTP certificate again. A server
             # with a hostname certificate gets that one back; this never fails the reset.

@@ -242,3 +242,64 @@ def refresh_ftp_certificate(log=None, run=None, root='/'):
     log('Pure-FTPd uses the certificate of %s%s.'
         % (hostname, '' if service else ' from its next start (it is not running)'))
     return 'updated'
+
+
+def stores_crypt_passwords(process_utilities):
+    """Whether the panel stores FTP passwords as SHA-512 crypt hashes on this system.
+
+    It does where ProcessUtilities sets ubuntu22Check or alma9check: Ubuntu 22.04, 24.04 and
+    26.04, AlmaLinux 9 and 10, Rocky Linux 9. Everywhere else it stores an MD5 digest. This is
+    the rule of FTPUtilities.submitFTPCreation and changeFTPPassword;
+    plogical/test_ftp_configuration.py keeps the two in step.
+    """
+    process_utilities.decideDistro()
+    return bool(process_utilities.ubuntu22Check == 1 or process_utilities.alma9check)
+
+
+def _mysql_settings_file(root):
+    """The file that tells Pure-FTPd how to find and check FTP accounts in the panel's database."""
+    if os.path.exists(os.path.join(root, 'usr/sbin/pure-ftpd-wrapper')):
+        # The Debian wrapper starts the server with the file named in conf/MySQLConfigFile.
+        return os.path.join(root, 'etc/pure-ftpd/db/mysql.conf')
+    return os.path.join(root, 'etc/pure-ftpd/pureftpd-mysql.conf')
+
+
+def match_password_setting(crypt_passwords, log=None, run=None, root='/'):
+    """Let Pure-FTPd check FTP passwords in the form the panel stores them; returns what happened.
+
+    The panel's own file for Pure-FTPd says "MYSQLCrypt md5". Where the panel stores SHA-512
+    crypt hashes it has to say "MYSQLCrypt crypt", or Pure-FTPd refuses every FTP login. The
+    installer changes the line there; "Reset FTP" wrote the file again and left the line as it
+    was on AlmaLinux 9 and later.
+
+    Only that line changes, in the file Pure-FTPd reads on this system, and only on a system
+    that stores crypt hashes. Pure-FTPd reads the file when it starts, so a running server is
+    restarted, and only when the line changed.
+    """
+    log = log or (lambda message: None)
+    run = run or _systemctl
+    if not crypt_passwords:
+        return 'unchanged'
+    config_path = _mysql_settings_file(root)
+    if not os.path.isfile(config_path):
+        return 'no FTP server'
+    with open(config_path, encoding='utf-8', errors='surrogateescape', newline='') as handle:
+        old_config = handle.read()
+    new_config = re.sub(r'(?im)^([ \t]*MYSQLCrypt[ \t]+)md5(?=[ \t\r]*$)', r'\1crypt', old_config)
+    if new_config == old_config:
+        return 'unchanged'
+    found = os.stat(config_path)
+    _write_whole_file(config_path, new_config.encode('utf-8', 'surrogateescape'),
+                      stat.S_IMODE(found.st_mode), (found.st_uid, found.st_gid))
+
+    changed = ('%s now says "MYSQLCrypt crypt" instead of "MYSQLCrypt md5": FTP passwords are stored as '
+               'crypt hashes on this system. ' % config_path)
+    service = next((name for name in PURE_FTPD_SERVICES if run('is-active', '--quiet', name) == 0), None)
+    if service is None:
+        log(changed + 'Pure-FTPd reads the file at its next start (it is not running).')
+    elif run('restart', service) == 0:
+        log(changed + 'Pure-FTPd was restarted to read the file.')
+    else:
+        log(changed + 'Pure-FTPd did not restart: it refuses FTP logins until "systemctl restart %s" '
+            'succeeds.' % service)
+    return 'corrected'

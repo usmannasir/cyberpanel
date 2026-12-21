@@ -3419,17 +3419,18 @@ CREATE TABLE `websiteFunctions_backupsv2` (`id` integer AUTO_INCREMENT NOT NULL 
                 command = "systemctl restart pure-ftpd-mysql.service"
                 Upgrade.executioner(command, command, 0)
 
+            # FTP passwords are stored as SHA-512 crypt hashes on AlmaLinux 9 and later too,
+            # and "Reset FTP" left "MYSQLCrypt md5" there: Pure-FTPd refused every FTP login.
+            # The line was corrected here for AlmaLinux 9 only and without a restart, so a
+            # running Pure-FTPd went on refusing them. Now it is corrected wherever such
+            # hashes are stored, and Pure-FTPd is restarted only when the line changed.
             try:
-                clAPVersion = Upgrade.FetchCloudLinuxAlmaVersionVersion()
-                if isinstance(clAPVersion, str) and '-' in clAPVersion:
-                    type = clAPVersion.split('-')[0]
-                    version = int(clAPVersion.split('-')[1])
-
-                    if type == 'al' and version >= 90:
-                        command = "sed -i 's/MYSQLCrypt md5/MYSQLCrypt crypt/g' /etc/pure-ftpd/pureftpd-mysql.conf"
-                        Upgrade.executioner(command, command, 0)
-            except:
-                pass
+                from plogical.processUtilities import ProcessUtilities
+                from plogical.ftpConfiguration import match_password_setting, stores_crypt_passwords
+                match_password_setting(stores_crypt_passwords(ProcessUtilities),
+                                       log=lambda message: Upgrade.stdOut(message, 0))
+            except Exception as error:
+                Upgrade.warn('The FTP password setting was not checked: ' + str(error))
 
             try:
                 connection.close()

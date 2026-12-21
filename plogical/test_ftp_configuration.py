@@ -1,4 +1,5 @@
 import ast
+import io
 import os
 import pathlib
 import shutil
@@ -6,9 +7,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest import mock
 
-from plogical.ftpConfiguration import (FTP_CERTIFICATE_NOTE, hostname_certificate, pure_ftpd_service_name,
-                                       refresh_ftp_certificate, write_chroot_everyone)
+from plogical.ftpConfiguration import (FTP_CERTIFICATE_NOTE, hostname_certificate, match_password_setting,
+                                       pure_ftpd_service_name, refresh_ftp_certificate, stores_crypt_passwords,
+                                       write_chroot_everyone)
 
 REPOSITORY = pathlib.Path(__file__).resolve().parents[1]
 OPENSSL = shutil.which('openssl')
@@ -288,6 +292,179 @@ class HostnameCertificateForFTPTests(unittest.TestCase):
                 self.assertIn('previous certificate was put back', self.messages[-1])
 
 
+class PasswordSettingTests(unittest.TestCase):
+    """Pure-FTPd checks FTP passwords in the form the panel stores them, on a relocated disposable server.
+
+    No real service is touched: systemctl is a stand-in that records what it is asked.
+    """
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = pathlib.Path(self.temporary.name).resolve()
+        for folder in ('etc/pure-ftpd/db', 'usr/sbin'):
+            (self.root / folder).mkdir(parents=True)
+        # What the installer and "Reset FTP" copy to the server.
+        self.template = (REPOSITORY / 'install/pure-ftpd-one/pureftpd-mysql.conf').read_text()
+        self.config = self.root / 'etc/pure-ftpd/pureftpd-mysql.conf'
+        self.service, self.running, self.restart_fails = 'pure-ftpd', True, False
+        self.calls, self.messages = [], []
+
+    # --- the disposable server ---
+
+    def config_file_layout(self, text=None):
+        """AlmaLinux: pure-ftpd.conf names /etc/pure-ftpd/pureftpd-mysql.conf."""
+        self.config.write_text(self.template if text is None else text)
+        self.config.chmod(0o600)
+
+    def wrapper_layout(self):
+        """Ubuntu: the Debian wrapper reads db/mysql.conf; pureftpd-mysql.conf is only the copy it was made from."""
+        (self.root / 'usr/sbin/pure-ftpd-wrapper').write_text('#!/usr/bin/perl\n')
+        (self.root / 'etc/pure-ftpd/pureftpd-mysql.conf').write_text(self.template)
+        self.config = self.root / 'etc/pure-ftpd/db/mysql.conf'
+        self.config.write_text(self.template)
+        self.config.chmod(0o600)
+        self.service = 'pure-ftpd-mysql'
+
+    def systemctl(self, *arguments):
+        self.calls.append(arguments)
+        if arguments[0] == 'restart':
+            return 1 if self.restart_fails else 0
+        return 0 if arguments[-1] == self.service and self.running else 3
+
+    def match(self, crypt_passwords=True):
+        return match_password_setting(crypt_passwords, log=self.messages.append, run=self.systemctl,
+                                      root=str(self.root))
+
+    def restarts(self):
+        return [call for call in self.calls if call[0] == 'restart']
+
+    # --- what "Reset FTP" left on AlmaLinux 9 and later ---
+
+    def test_the_file_the_panel_copies_says_md5(self):
+        self.assertIn('\nMYSQLCrypt md5\n', self.template)
+
+    def test_the_line_is_corrected_and_the_server_restarts_once(self):
+        self.config_file_layout()
+        self.assertEqual('corrected', self.match())
+        self.assertEqual(self.template.replace('MYSQLCrypt md5', 'MYSQLCrypt crypt'), self.config.read_text())
+        self.assertEqual(0o600, self.config.stat().st_mode & 0o777)
+        self.assertEqual([('restart', 'pure-ftpd')], self.restarts())
+        self.assertEqual(1, len(self.messages))
+        self.assertIn('now says "MYSQLCrypt crypt"', self.messages[0])
+        self.assertIn('Pure-FTPd was restarted', self.messages[0])
+        # The next upgrade finds nothing to do and leaves the server alone.
+        self.calls = []
+        self.assertEqual('unchanged', self.match())
+        self.assertEqual([], self.calls)
+        self.assertEqual(1, len(self.messages))
+        self.assertEqual(['db', 'pureftpd-mysql.conf'], sorted(os.listdir(str(self.root / 'etc/pure-ftpd'))))
+
+    def test_wrapper_layout_corrects_the_file_the_server_reads(self):
+        self.wrapper_layout()
+        self.assertEqual('corrected', self.match())
+        self.assertEqual(self.template.replace('MYSQLCrypt md5', 'MYSQLCrypt crypt'), self.config.read_text())
+        self.assertEqual(self.template, (self.root / 'etc/pure-ftpd/pureftpd-mysql.conf').read_text())
+        self.assertEqual([('restart', 'pure-ftpd-mysql')], self.restarts())
+
+    def test_a_stopped_server_is_corrected_and_not_started(self):
+        self.config_file_layout()
+        self.running = False
+        self.assertEqual('corrected', self.match())
+        self.assertIn('\nMYSQLCrypt crypt\n', self.config.read_text())
+        self.assertEqual([], self.restarts())
+        self.assertIn('at its next start', self.messages[0])
+
+    def test_a_server_that_does_not_restart_is_named(self):
+        self.config_file_layout()
+        self.restart_fails = True
+        self.assertEqual('corrected', self.match())
+        self.assertIn('\nMYSQLCrypt crypt\n', self.config.read_text())
+        self.assertIn('did not restart', self.messages[0])
+        self.assertIn('"systemctl restart pure-ftpd"', self.messages[0])
+
+    # --- nothing else changes ---
+
+    def test_a_system_that_stores_md5_digests_is_left_alone(self):
+        for layout in (self.config_file_layout, self.wrapper_layout):
+            with self.subTest(layout=layout.__name__):
+                layout()
+                self.assertEqual('unchanged', self.match(crypt_passwords=False))
+                self.assertEqual(self.template, self.config.read_text())
+                self.assertEqual(([], []), (self.calls, self.messages))
+
+    def test_a_server_that_is_in_order_is_not_restarted(self):
+        for setting in ('MYSQLCrypt crypt', 'MYSQLCrypt any', 'MYSQLCrypt argon2', 'MYSQLCrypt cleartext'):
+            with self.subTest(setting=setting):
+                text = self.template.replace('MYSQLCrypt md5', setting)
+                self.config_file_layout(text)
+                self.assertEqual('unchanged', self.match())
+                self.assertEqual(text, self.config.read_text())
+                self.assertEqual(([], []), (self.calls, self.messages))
+
+    def test_the_rest_of_the_file_is_kept_byte_for_byte(self):
+        # Other spacing and letter case, Windows line ends and a comment in another character set, as an
+        # administrator may have left them; and the same words where they are not the setting.
+        before = (b"# caf\xe9\r\n# MYSQLCrypt md5\r\n  mysqlcrypt\tMD5  \r\n"
+                  b"MYSQLGetPW SELECT Password FROM users WHERE User='\\L' AND Note<>'MYSQLCrypt md5'\r\n")
+        self.config_file_layout()
+        self.config.write_bytes(before)
+        self.assertEqual('corrected', self.match())
+        self.assertEqual(before.replace(b'mysqlcrypt\tMD5', b'mysqlcrypt\tcrypt'), self.config.read_bytes())
+
+    def test_a_server_without_pure_ftpd_is_left_alone(self):
+        self.assertEqual('no FTP server', self.match())
+        (self.root / 'usr/sbin/pure-ftpd-wrapper').write_text('#!/usr/bin/perl\n')
+        self.assertEqual('no FTP server', self.match())
+        self.assertEqual(([], []), (self.calls, self.messages))
+
+
+class StoredPasswordFormTests(unittest.TestCase):
+    """Where FTP passwords are stored as crypt hashes: one rule for storing them and for Pure-FTPd."""
+
+    # name, /etc/os-release, /etc/redhat-release, stored as crypt hashes
+    SYSTEMS = (
+        ('Ubuntu 20.04', 'NAME="Ubuntu"\nVERSION_ID="20.04"\n', None, False),
+        ('Ubuntu 22.04', 'NAME="Ubuntu"\nVERSION_ID="22.04"\n', None, True),
+        ('Ubuntu 24.04', 'NAME="Ubuntu"\nVERSION_ID="24.04"\n', None, True),
+        ('Ubuntu 26.04', 'NAME="Ubuntu"\nVERSION_ID="26.04"\n', None, True),
+        ('AlmaLinux 8', 'NAME="AlmaLinux"\nVERSION_ID="8.10"\n', 'AlmaLinux release 8.10 (Cerulean Leopard)\n', False),
+        ('AlmaLinux 9', 'NAME="AlmaLinux"\nVERSION_ID="9.8"\n', 'AlmaLinux release 9.8 (Olive Jaguar)\n', True),
+        ('AlmaLinux 10', 'NAME="AlmaLinux"\nVERSION_ID="10.2"\n', 'AlmaLinux release 10.2 (Lavender Lion)\n', True),
+        ('Rocky Linux 8', 'NAME="Rocky Linux"\nVERSION_ID="8.10"\n', 'Rocky Linux release 8.10 (Green Obsidian)\n', False),
+        ('Rocky Linux 9', 'NAME="Rocky Linux"\nVERSION_ID="9.6"\n', 'Rocky Linux release 9.6 (Blue Onyx)\n', True),
+        ('CloudLinux 8', 'NAME="CloudLinux"\nVERSION_ID="8.10"\n', 'CloudLinux release 8.10 (Vladimir Aksyonov)\n', False),
+    )
+
+    def test_the_rule_is_the_one_ftp_passwords_are_stored_by(self):
+        source = (REPOSITORY / 'plogical/ftpUtilities.py').read_text(encoding='utf-8')
+        stored = ('            if ProcessUtilities.ubuntu22Check == 1 or ProcessUtilities.alma9check:\n'
+                  '                from crypt import crypt, METHOD_SHA512\n'
+                  '                FTPPass = crypt(password, METHOD_SHA512)\n'
+                  '            else:\n'
+                  '                hash = hashlib.md5()\n')
+        # Creating an FTP account, and changing its password.
+        self.assertEqual(2, source.count(stored))
+        for ubuntu22, alma9 in ((0, 0), (1, 0), (0, 1), (1, 1)):
+            looked = []
+            system = SimpleNamespace(decideDistro=lambda: looked.append(1), ubuntu22Check=ubuntu22, alma9check=alma9)
+            self.assertIs(bool(ubuntu22 or alma9), stores_crypt_passwords(system))
+            # The two flags are set only once the system was looked at.
+            self.assertEqual([1], looked)
+
+    def test_each_system_the_panel_tells_apart(self):
+        from plogical.processUtilities import ProcessUtilities
+        for name, os_release, redhat_release, crypt_hashes in self.SYSTEMS:
+            files = {'/etc/os-release': os_release, '/etc/redhat-release': redhat_release}
+            with self.subTest(system=name), \
+                    mock.patch.multiple(ProcessUtilities, ubuntu22Check=0, alma9check=0, ubuntu24Check=0,
+                                        ubuntu26Check=0), \
+                    mock.patch('plogical.processUtilities.os.path.exists', lambda path: files.get(path) is not None), \
+                    mock.patch('plogical.processUtilities.open', lambda path, *more: io.StringIO(files[path]),
+                               create=True):
+                self.assertIs(crypt_hashes, stores_crypt_passwords(ProcessUtilities))
+
+
 class CallerTests(unittest.TestCase):
     """Where the panel gives Pure-FTPd the certificate: issue, weekly renewal, FTP reset, upgrade."""
 
@@ -317,6 +494,27 @@ class CallerTests(unittest.TestCase):
         self.assertIn('refresh_ftp_certificate(', step)
         self.assertIn('except Exception as error:\n            Upgrade.warn(', step)
         self.assertLess(source.index('Upgrade.fixPermissions()\n'), start)
+
+    def test_ftp_reset_corrects_the_password_setting_before_the_server_starts(self):
+        body = self.source('ftp/ftpManager.py', '    def ResetFTPConfigurations(self):', '\ndef main():')
+        matched = body.index('match_password_setting(stores_crypt_passwords(ProcessUtilities)')
+        self.assertLess(body.index('self.installPureFTPDConfigurations('), matched)
+        self.assertLess(matched, body.index('self.startPureFTPD()'))
+        self.assertIn('except BaseException as msg:', body[matched:body.index('refresh_ftp_certificate(')])
+
+    def test_the_upgrade_corrects_the_password_setting_and_never_fails_because_of_it(self):
+        source = (REPOSITORY / 'plogical/upgrade.py').read_text(encoding='utf-8')
+        start = source.index('from plogical.ftpConfiguration import match_password_setting, stores_crypt_passwords')
+        step = source[source.rindex('            try:', 0, start):source.index('\n\n', start)]
+        self.assertIn('match_password_setting(stores_crypt_passwords(ProcessUtilities)', step)
+        self.assertIn('except Exception as error:\n                Upgrade.warn(', step)
+        # The step is part of applyLoginSystemMigrations, which runs once the release's own code is in place.
+        self.assertLess(source.index('    def applyLoginSystemMigrations():'), start)
+        self.assertLess(start, source.index('    def s3BackupMigrations():'))
+        body = self.source('plogical/upgrade.py', '    def upgrade(branch):', 'Upgrade.upgradeVersion()')
+        self.assertLess(body.index('Upgrade.downloadAndUpgrade('), body.index('Upgrade.applyLoginSystemMigrations()'))
+        # A plain "sed" on this file corrects it and leaves Pure-FTPd running with the line it read before.
+        self.assertNotIn("MYSQLCrypt crypt/g' /etc/pure-ftpd/pureftpd-mysql.conf", source)
 
     def test_the_certificate_code_parses_on_python_3_6(self):
         options = {'feature_version': (3, 6)} if sys.version_info >= (3, 8) else {}
