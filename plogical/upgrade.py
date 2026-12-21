@@ -6566,6 +6566,14 @@ pm.max_spare_servers = 3
         from plogical.cloudflareSudo import provision as provision_cloudflare_sudo
         provision_cloudflare_sudo()
 
+        # Pure-FTPd showed FTP clients a self-signed certificate even on a server
+        # with a hostname certificate. Nothing changes on a server without one.
+        try:
+            from plogical.ftpConfiguration import refresh_ftp_certificate
+            refresh_ftp_certificate(log=lambda message: Upgrade.stdOut(message, 0))
+        except Exception as error:
+            Upgrade.warn('The FTP server certificate was not checked: ' + str(error))
+
         # From 3.0.9 to 3.0.15 a delete in the File Manager made the website's
         # whole home immutable; uploads and the website's own writes failed.
         try:

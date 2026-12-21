@@ -15,6 +15,7 @@ from websiteFunctions.models import Websites, ChildDomains
 import OpenSSL
 from plogical.virtualHostUtilities import virtualHostUtilities
 from plogical.processUtilities import ProcessUtilities
+from plogical.ftpConfiguration import refresh_ftp_certificate
 
 class Renew:
     def _check_and_renew_ssl(self, domain: str, path: str, admin_email: str, is_child: bool = False) -> bool:
@@ -129,6 +130,17 @@ class Renew:
 
         except Exception as e:
             logging.writeToFile(f'Error in SSLObtainer: {str(e)}', 1)
+
+        # The hostname certificate is renewed above like a website's, or by
+        # acme.sh on its own days. Pure-FTPd holds a copy of it.
+        self._refresh_ftp_certificate()
+
+    def _refresh_ftp_certificate(self) -> None:
+        """Give Pure-FTPd the renewed hostname certificate; it restarts only when that changed."""
+        try:
+            refresh_ftp_certificate(log=lambda message: logging.writeToFile(message, 0))
+        except Exception as e:
+            logging.writeToFile(f'Error refreshing the FTP certificate: {str(e)}', 1)
 
     @staticmethod
     def FixMailSSL():
