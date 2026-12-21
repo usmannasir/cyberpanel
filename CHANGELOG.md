@@ -406,6 +406,22 @@ changing anything and leave one copy of each Python package in the panel.
   these rules is not available at present, so a new installation of them
   fails. The OWASP rules are not affected.
 
+### Fixed later in build 22 (2026-12-22)
+- Backups: connecting a Google Drive account failed on servers whose panel
+  runs Python 3.6 (AlmaLinux 8 and CloudLinux 8). The setup page ended with
+  "Google Drive setup could not be completed" and nothing was saved. Google
+  Drive setup works there again, for backups and as a destination for
+  incremental backups. Saving a Google Drive destination for incremental
+  backups failed with the same message on servers first installed in 2020
+  or 2021; that works again too.
+- FTP: FTP over TLS now serves the certificate of the server's hostname
+  instead of a self-signed one, so FTP programs no longer warn about an
+  untrusted certificate on a server whose hostname has a valid certificate.
+  The panel keeps this copy renewed together with the hostname certificate.
+  The update sets it up on existing servers and restarts the FTP server
+  once when it does. A server without a hostname certificate, and an FTP
+  certificate you installed yourself, are left as they are.
+
 ## v3.0.21 (build 21) — 2026-11-25
 
 Upgrades from releases older than 3.0.8 no longer stop at the mail check, and
