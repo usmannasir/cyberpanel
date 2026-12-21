@@ -27,6 +27,7 @@ def drive_credentials(auth, force_refresh=False):
     must refresh with their own client; they can never fall back to that endpoint.
     """
     from google.oauth2.credentials import Credentials
+    from plogical.isoTime import parse_iso_datetime
     result = copy.deepcopy(auth)
     try:
         token = _token(result['token'])
@@ -40,7 +41,8 @@ def drive_credentials(auth, force_refresh=False):
                     not re.fullmatch(r'[A-Za-z0-9_.-]{1,256}\.apps\.googleusercontent\.com', client_id) or
                     not isinstance(secret, str) or not re.fullmatch(r'[A-Za-z0-9._~-]{1,512}', secret)):
                 raise ValueError()
-            expiry = datetime.fromisoformat(result['expiry'].replace('Z', '+00:00'))
+            # Not datetime.fromisoformat(): Python 3.6 panels do not have it.
+            expiry = parse_iso_datetime(result['expiry'].replace('Z', '+00:00'))
             if expiry.tzinfo is None:
                 raise ValueError()
             credentials = Credentials(token, refresh_token=refresh, token_uri=GOOGLE_TOKEN_URI,
