@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -74,6 +75,75 @@ class ExpiryTests(unittest.TestCase):
                      for node in ast.walk(function)
                      if isinstance(node, ast.Attribute) and node.attr == 'fromisoformat'}
             self.assertEqual(users, allowed, name)
+
+
+class OldVirtualenvTests(unittest.TestCase):
+    """virtualenv before version 20: "python -S" finds only part of the standard library."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        root = Path(self.temp.name).resolve()
+        self.version = 'python%d.%d' % sys.version_info[:2]
+        self.environment = root / 'environment' / 'lib' / self.version
+        self.base = root / 'base'
+        self.library = self.base / 'lib64' / self.version
+        for folder in (self.environment, self.library, self.library / 'lib-dynload'):
+            folder.mkdir(parents=True)
+            folder.chmod(0o755)
+        self.marker = self.environment / 'orig-prefix.txt'
+        self.marker.write_text(str(self.base))
+        self.marker.chmod(0o644)
+
+    def add(self, owner=None):
+        with mock.patch.object(gdriveConfig.sys, 'path', ['/synthetic/environment']):
+            added = gdriveConfig.add_base_standard_library(str(self.environment),
+                                                           os.geteuid() if owner is None else owner)
+            again = gdriveConfig.add_base_standard_library(str(self.environment),
+                                                           os.geteuid() if owner is None else owner)
+            return added, again, list(gdriveConfig.sys.path)
+
+    def test_base_interpreter_folders_are_added_once_after_the_environment(self):
+        expected = [str(self.library), str(self.library / 'lib-dynload')]
+        added, again, path = self.add()
+        self.assertEqual(added, expected)
+        self.assertEqual(again, [])
+        self.assertEqual(path, ['/synthetic/environment'] + expected)
+
+    def test_nothing_is_added_without_a_trusted_marker(self):
+        self.marker.unlink()
+        self.assertEqual(self.add()[2], ['/synthetic/environment'])
+        self.marker.write_text('relative/prefix')
+        self.assertEqual(self.add()[2], ['/synthetic/environment'])
+        self.marker.write_text(str(self.base))
+        self.marker.chmod(0o664)
+        self.assertEqual(self.add()[2], ['/synthetic/environment'])
+        self.marker.chmod(0o644)
+        self.assertEqual(self.add(owner=os.geteuid() + 1)[2], ['/synthetic/environment'])
+        self.marker.unlink()
+        real = self.environment / 'real-prefix.txt'
+        real.write_text(str(self.base))
+        real.chmod(0o644)
+        self.marker.symlink_to(real)
+        self.assertEqual(self.add()[2], ['/synthetic/environment'])
+
+    def test_a_folder_others_can_write_to_is_not_added(self):
+        self.library.chmod(0o777)
+        self.assertEqual(self.add()[2], ['/synthetic/environment'])
+        self.library.chmod(0o755)
+        (self.library / 'lib-dynload').chmod(0o775)
+        self.assertEqual(self.add()[2], ['/synthetic/environment', str(self.library)])
+
+    def test_helper_starts_alone_without_panel_modules(self):
+        """The saved sudo rule runs this file as "python -I -S": only the standard library exists."""
+        import subprocess
+        helper = Path(gdriveConfig.__file__).resolve().with_suffix('.py')
+        result = subprocess.run([sys.executable, '-I', '-S', str(helper)], input=b'{}',
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        # An empty request is refused before anything is read or written.
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, b'')
+        self.assertEqual(result.stderr.decode().strip(), 'Google Drive destination was not saved.')
 
 
 class ConfigTests(unittest.TestCase):
