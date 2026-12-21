@@ -1,14 +1,60 @@
 """Append a new Drive remote atomically, as its website user, without shell secrets."""
-import configparser
+import os
+import stat
+import sys
+
+
+def add_base_standard_library(library=None, owner=0):
+    """Let "python -I -S" find the whole standard library in an old-style virtualenv.
+
+    This file runs as root with -S. An environment made by virtualenv before
+    version 20 (panels installed in 2020 and 2021 can still have one) holds only
+    part of the standard library; its own site.py, which -S skips, adds the rest
+    from the interpreter named in orig-prefix.txt. Add those same folders here.
+    Like the interpreter's own files they must belong to root and be writable by
+    nobody else. Returns the folders added.
+    """
+    def trusted(path, kind, info):
+        try:
+            found = info(path)
+        except OSError:
+            return False
+        return kind(found.st_mode) and found.st_uid == owner and not found.st_mode & 0o022
+
+    added = []
+    marker = os.path.join(library or os.path.dirname(os.__file__), 'orig-prefix.txt')
+    if not trusted(marker, stat.S_ISREG, os.lstat):
+        return added
+    try:
+        with open(marker) as handle:
+            prefix = handle.read(4097).strip()
+    except (OSError, ValueError):
+        return added
+    if not prefix.startswith('/') or len(prefix) > 4096 or '\n' in prefix or '\0' in prefix:
+        return added
+    version = 'python%d.%d' % sys.version_info[:2]
+    for folder in ('lib64', 'lib'):
+        base = os.path.join(prefix, folder, version)
+        if not trusted(base, stat.S_ISDIR, os.stat):
+            continue
+        for path in (base, os.path.join(base, 'lib-dynload')):
+            if path not in sys.path and trusted(path, stat.S_ISDIR, os.stat):
+                sys.path.append(path)
+                added.append(path)
+    return added
+
+
+try:
+    import configparser
+except ImportError:
+    add_base_standard_library()
+    import configparser
 from datetime import datetime, timezone
 import fcntl
 import json
-import os
 import pwd
 from pathlib import Path
 import re
-import stat
-import sys
 import tempfile
 
 
