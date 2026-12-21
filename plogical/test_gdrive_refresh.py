@@ -59,6 +59,25 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(FakeCredentials.refreshes, 0)
         legacy.assert_not_called()
 
+    def test_own_client_expiry_is_read_without_fromisoformat(self):
+        """AlmaLinux and CloudLinux 8 panels run Python 3.6: no datetime.fromisoformat()."""
+        python_36 = types.SimpleNamespace(strptime=datetime.strptime)
+        moment = (datetime.now(timezone.utc) + timedelta(hours=1)).replace(microsecond=123456)
+        for expiry in (moment.isoformat().replace('+00:00', 'Z'), moment.isoformat(),
+                       moment.replace(microsecond=0).isoformat().replace('+00:00', 'Z')):
+            with self.subTest(expiry=expiry), patch('plogical.isoTime.datetime', python_36), \
+                    patch('plogical.gdriveRefresh.legacy_access_token') as legacy:
+                credentials, result = drive_credentials(dict(self.auth, expiry=expiry))
+                self.assertEqual(credentials.expiry.replace(microsecond=0),
+                                 moment.replace(microsecond=0, tzinfo=None))
+                self.assertEqual(result['expiry'], expiry)
+                self.assertEqual(FakeCredentials.refreshes, 0)
+                legacy.assert_not_called()
+        with patch('plogical.isoTime.datetime', python_36):
+            for expiry in ('bad', '2026-12-21T10:15:07', None):
+                with self.subTest(expiry=expiry), self.assertRaisesRegex(ValueError, '^Google Drive authorization failed$'):
+                    drive_credentials(dict(self.auth, expiry=expiry))
+
     def test_expired_own_client_refresh_preserves_metadata(self):
         self.auth['expiry'] = '2020-01-01T00:00:00Z'
         before = copy.deepcopy(self.auth)

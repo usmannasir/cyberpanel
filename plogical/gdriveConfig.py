@@ -25,9 +25,32 @@ def validate_credentials(credentials):
         raise ValueError('Invalid client')
     if not re.fullmatch(r'[A-Za-z0-9._~-]{1,512}', credentials.get('client_secret', '')):
         raise ValueError('Invalid client')
-    expiry = datetime.fromisoformat(credentials['expiry'].replace('Z', '+00:00'))
+    expiry = parse_expiry(credentials['expiry'])
     if expiry.tzinfo is None or not 0 < (expiry - datetime.now(timezone.utc)).total_seconds() <= 86400:
         raise ValueError('Invalid expiry')
+
+
+def parse_expiry(value, _native=True):
+    """Read a token expiry time such as 2026-12-21T10:15:00.123456Z.
+
+    datetime.fromisoformat() only exists from Python 3.7, and AlmaLinux and
+    CloudLinux 8 panels run Python 3.6. plogical/isoTime.py does this for the
+    panel; this file also runs alone as the root helper (python -I -S), where
+    project modules cannot be imported, so it reads the time itself.
+    """
+    value = value.replace('Z', '+00:00')
+    if _native and hasattr(datetime, 'fromisoformat'):
+        return datetime.fromisoformat(value)
+    # Python 3.6: strptime() %z does not accept a colon in the UTC offset.
+    if len(value) > 6 and value[-6] in '+-' and value[-3] == ':':
+        value = value[:-3] + value[-2:]
+    for layout in ('%Y-%m-%dT%H:%M:%S.%f%z', '%Y-%m-%dT%H:%M:%S%z',
+                   '%Y-%m-%dT%H:%M:%S.%f', '%Y-%m-%dT%H:%M:%S'):
+        try:
+            return datetime.strptime(value, layout)
+        except ValueError:
+            continue
+    raise ValueError('Invalid expiry')
 
 
 def _owned_directory(path):
