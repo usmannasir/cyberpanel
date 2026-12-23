@@ -256,7 +256,8 @@ class Updater:
 
     def blocked(self):
         """A reason an installation cannot start now; these are not counted as attempts."""
-        if os.path.lexists('/etc/csf'):
+        from cyberpanel_firewall_migration import csf_present
+        if csf_present():
             return 'CSF is installed and needs the manual firewall migration first.'
         if self.free() < MINIMUM_FREE:
             return 'less than 3 GB of disk space is free.'

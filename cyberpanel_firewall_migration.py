@@ -38,6 +38,9 @@ UFW_CONF = '/etc/ufw/ufw.conf'
 UFW_ENABLED = re.compile(r'\s*ENABLED\s*=\s*["\']?yes["\']?\s*$', re.IGNORECASE)
 STATE_ENV = 'CYBERPANEL_CSF_STATE'
 ROOTS = ('/etc/csf', '/usr/local/csf', '/usr/sbin/csf', '/usr/sbin/lfd')
+# The Imunify360 package puts this file into /etc/csf on every server, for the case that CSF
+# is there. (cyberpanel_upgrade.sh makes the same check as csf_present() before it starts.)
+IMUNIFY_FILE = 'imunify_allow.conf'
 PLUGIN = '/usr/local/CyberCP/configservercsf'
 # The panel's list entry for the plugin: an empty file that "Install CSF" makes
 # as root. The panel then gives its whole home folder to the cyberpanel user
@@ -56,6 +59,18 @@ PANEL_CERTIFICATE_LINKS = {
 
 def preserving_csf():
     return bool(os.environ.get(STATE_ENV))
+
+
+def csf_present():
+    """Whether an upgrade must stop for CSF: something of it is on this server, or may be."""
+    if not os.path.lexists('/etc/csf'):
+        return False
+    if any(os.path.lexists(path) for path in ROOTS[1:]) or os.path.islink('/etc/csf'):
+        return True
+    try:
+        return os.listdir('/etc/csf') != [IMUNIFY_FILE]
+    except OSError:
+        return True
 
 
 def _private_directory(directory):
@@ -284,7 +299,7 @@ def requireCSFMigration():
             return
         except Exception as error:
             print(str(error), file=sys.stderr)
-    elif os.path.lexists('/etc/csf'):
+    elif csf_present():
         print(CSF_UPGRADE_MESSAGE, file=sys.stderr)
     else:
         return

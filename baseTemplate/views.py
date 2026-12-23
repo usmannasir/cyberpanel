@@ -362,8 +362,8 @@ def upgrade(request):
         except ValueError as error:
             return HttpResponse(json.dumps({'upgrade': 0, 'error_message': str(error)}))
 
-        if os.path.lexists('/etc/csf'):
-            from cyberpanel_firewall_migration import CSF_UPGRADE_MESSAGE
+        from cyberpanel_firewall_migration import CSF_UPGRADE_MESSAGE, csf_present
+        if csf_present():
             return HttpResponse(json.dumps({
                 'upgrade': 0, 'error_message': CSF_UPGRADE_MESSAGE,
             }))

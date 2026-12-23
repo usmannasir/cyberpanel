@@ -2744,8 +2744,8 @@ class CloudManager:
 
     def SubmitCyberPanelUpgrade(self):
         try:
-            if os.path.lexists('/etc/csf'):
-                from cyberpanel_firewall_migration import CSF_UPGRADE_MESSAGE
+            from cyberpanel_firewall_migration import CSF_UPGRADE_MESSAGE, csf_present
+            if csf_present():
                 return self.ajaxPre(0, CSF_UPGRADE_MESSAGE)
 
             try:
