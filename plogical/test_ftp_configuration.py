@@ -11,8 +11,8 @@ from types import SimpleNamespace
 from unittest import mock
 
 from plogical.ftpConfiguration import (FTP_CERTIFICATE_NOTE, hostname_certificate, match_password_setting,
-                                       pure_ftpd_service_name, refresh_ftp_certificate, stores_crypt_passwords,
-                                       write_chroot_everyone)
+                                       pure_ftpd_service_name, refresh_ftp_certificate, server_hostname,
+                                       stores_crypt_passwords, write_chroot_everyone)
 
 REPOSITORY = pathlib.Path(__file__).resolve().parents[1]
 OPENSSL = shutil.which('openssl')
@@ -48,6 +48,30 @@ def make_certificate(folder, name, subject, key_type=('ec', '-pkeyopt', 'ec_para
     return certificate.read_bytes(), key.read_bytes()
 
 
+def make_authority(folder, name, subject):
+    """Files of an authority that signs the test certificates: (certificate, key)."""
+    make_certificate(folder, name, subject)
+    return folder / (name + '.pem'), folder / (name + '.key')
+
+
+def issue_certificate(folder, name, hostnames, authority, expired=False):
+    """A key and its certificate signed by an authority: (certificate, key)."""
+    validity = ['-days', '2']
+    if expired:
+        # OpenSSL 3.5 refuses a negative number of days; older versions do not know the dates.
+        known = subprocess.run([OPENSSL, 'x509', '-help'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
+        validity = (['-not_before', '20260101000000Z', '-not_after', '20260102000000Z'] if b'-not_after' in known
+                    else ['-days', '-1'])
+    key, request, certificate, extensions = (folder / (name + end) for end in ('.key', '.csr', '.pem', '.ext'))
+    extensions.write_text('subjectAltName=' + ','.join('DNS:' + hostname for hostname in hostnames) + '\n')
+    for command in (['req', '-new', '-nodes', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1',
+                     '-subj', '/CN=' + hostnames[0], '-keyout', str(key), '-out', str(request)],
+                    ['x509', '-req', '-in', str(request), '-CA', str(authority[0]), '-CAkey', str(authority[1]),
+                     '-set_serial', '7', '-extfile', str(extensions), '-out', str(certificate)] + validity):
+        subprocess.run([OPENSSL] + command, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    return certificate.read_bytes(), key.read_bytes()
+
+
 @unittest.skipUnless(OPENSSL, 'the openssl program makes the test certificates')
 class HostnameCertificateForFTPTests(unittest.TestCase):
     """Pure-FTPd is given the server's hostname certificate, on a relocated disposable server.
@@ -59,10 +83,22 @@ class HostnameCertificateForFTPTests(unittest.TestCase):
     def setUpClass(cls):
         cls.material = tempfile.TemporaryDirectory()
         folder = pathlib.Path(cls.material.name)
-        cls.host = make_certificate(folder, 'host', '/CN=host.example.test')
-        cls.renewed = make_certificate(folder, 'renewed', '/CN=host.example.test')
-        cls.intermediate = make_certificate(folder, 'intermediate', '/CN=Test Intermediate')[0]
+        authority = make_authority(folder, 'intermediate', '/CN=Test Intermediate')
+        staging = make_authority(folder, 'staging', '/O=(STAGING) Test/CN=(STAGING) Test Intermediate')
+        cls.intermediate = authority[0].read_bytes()
+        cls.host = issue_certificate(folder, 'host', ['host.example.test'], authority)
+        cls.renewed = issue_certificate(folder, 'renewed', ['host.example.test'], authority)
+        cls.wildcard = issue_certificate(folder, 'wildcard', ['*.example.test'], authority)
+        cls.other_name = issue_certificate(folder, 'other', ['www.example.test'], authority)
+        cls.expired = issue_certificate(folder, 'expired', ['host.example.test'], authority, expired=True)
+        cls.staging = issue_certificate(folder, 'staged', ['host.example.test'], staging)
+        # A server image of a hosting company links the panel to a self-signed certificate.
+        cls.placeholder = make_certificate(folder, 'placeholder', '/CN=alma-cyberpanel.localhost')
         cls.own = make_certificate(folder, 'own', '/CN=ftp.administrator.test')
+        # What AlmaLinux's pure-ftpd package makes for itself with sscg.
+        cls.packaged = issue_certificate(folder, 'packaged', ['server-1'], make_authority(
+            folder, 'sscg', '/C=US/O=Unspecified/OU=ca-2194862363113599609/CN=server-1'))
+        cls.own_issued = issue_certificate(folder, 'own_issued', ['ftp.administrator.test'], authority)
         # What the installer and "Reset FTP" write: key and certificate in one file.
         installer = make_certificate(folder, 'installer', '/C=US/ST=Denial/L=Springfield/O=Dis/CN=www.example.com',
                                      ('rsa:2048',))
@@ -84,6 +120,7 @@ class HostnameCertificateForFTPTests(unittest.TestCase):
         self.target = self.root / 'etc/ssl/private/pure-ftpd.pem'
         self.config = self.root / 'etc/pure-ftpd/pure-ftpd.conf'
         self.service, self.running, self.refuses_panel_copy = 'pure-ftpd', True, False
+        self.hostname = 'another.example.test'
         self.calls, self.messages = [], []
 
     # --- the disposable server ---
@@ -108,6 +145,21 @@ class HostnameCertificateForFTPTests(unittest.TestCase):
             if not (self.panel / link).is_symlink():
                 (self.panel / link).symlink_to(self.live / name)
 
+    def image_placeholder(self, pair=None):
+        """What such an image has: the panel's links lead to its self-signed certificate."""
+        folder = self.root / 'etc/letsencrypt/live/alma-cyberpanel.localhost'
+        folder.mkdir()
+        (folder / 'fullchain.pem').write_bytes((pair or self.placeholder)[0])
+        (folder / 'privkey.pem').write_bytes((pair or self.placeholder)[1])
+        (self.panel / 'cert.pem').symlink_to(folder / 'fullchain.pem')
+        (self.panel / 'key.pem').symlink_to(folder / 'privkey.pem')
+
+    def certificate_for_the_name(self, pair):
+        """A certificate in the folder of the server's name; the panel's links stay as they are."""
+        (self.live / 'fullchain.pem').write_bytes(pair[0] + self.intermediate)
+        (self.live / 'privkey.pem').write_bytes(pair[1])
+        self.hostname = 'host.example.test'
+
     def copy_of(self, pair):
         return FTP_CERTIFICATE_NOTE + pair[1].strip() + b'\n' + (pair[0] + self.intermediate).strip() + b'\n'
 
@@ -120,7 +172,8 @@ class HostnameCertificateForFTPTests(unittest.TestCase):
         return 0 if arguments[-1] == self.service and self.running else 3
 
     def refresh(self):
-        return refresh_ftp_certificate(log=self.messages.append, run=self.systemctl, root=str(self.root))
+        return refresh_ftp_certificate(log=self.messages.append, run=self.systemctl, root=str(self.root),
+                                       hostname=self.hostname)
 
     def restarts(self):
         return [call for call in self.calls if call[0] == 'restart']
@@ -223,7 +276,100 @@ class HostnameCertificateForFTPTests(unittest.TestCase):
         self.assertEqual([], self.restarts())
         self.assertIn('from its next start', self.messages[0])
 
+    # --- a self-signed certificate is not the hostname certificate ---
+
+    def test_a_self_signed_placeholder_is_not_given_to_ftp(self):
+        for layout in (self.config_file_layout, self.wrapper_layout):
+            with self.subTest(layout=layout.__name__):
+                config = layout()
+                self.target.write_bytes(self.installer)
+                if not (self.panel / 'cert.pem').is_symlink():
+                    self.image_placeholder()
+                self.assertEqual('no hostname certificate', self.refresh())
+                self.assertEqual((config, self.installer), (self.config.read_text(), self.target.read_bytes()))
+                self.assertEqual(([], []), (self.calls, self.messages))
+
+    def test_the_certificate_of_the_servers_name_is_used_instead_of_the_placeholder(self):
+        self.config_file_layout()
+        self.image_placeholder()
+        # Release 135 gave FTP the placeholder and marked it as the panel's copy.
+        self.target.write_bytes(FTP_CERTIFICATE_NOTE + self.placeholder[1] + self.placeholder[0])
+        self.config.write_text(self.config.read_text() + 'CertFile %s\n' % self.target)
+        self.certificate_for_the_name(self.host)
+        self.assertEqual('updated', self.refresh())
+        self.assertEqual(self.copy_of(self.host), self.target.read_bytes())
+        self.assertEqual(1, len(self.restarts()))
+        self.assertEqual('unchanged', self.refresh())
+        self.assertEqual(['Pure-FTPd uses the certificate of host.example.test.'], self.messages)
+
+    def test_the_certificate_of_the_servers_name_is_used_without_panel_links(self):
+        for pair in (self.host, self.wildcard):
+            self.config_file_layout()
+            (self.panel / 'cert.pem').write_bytes(self.own[0])
+            (self.panel / 'key.pem').write_bytes(self.own[1])
+            self.certificate_for_the_name(pair)
+            self.assertEqual('updated', self.refresh())
+            self.assertEqual(self.copy_of(pair), self.target.read_bytes())
+
+    def test_only_a_valid_certificate_for_the_servers_name_is_taken(self):
+        self.config_file_layout()
+        self.image_placeholder()
+        for name in ('expired', 'staging', 'other_name', 'own', 'packaged'):
+            with self.subTest(certificate=name):
+                self.certificate_for_the_name(getattr(self, name))
+                self.assertEqual('no hostname certificate', self.refresh())
+        self.certificate_for_the_name(self.host)
+        for hostname in ('other.example.test', 'example.test', 'localhost'):
+            with self.subTest(hostname=hostname):
+                self.hostname = hostname
+                self.assertEqual('no hostname certificate', self.refresh())
+        self.assertFalse(self.target.exists())
+        self.assertEqual([], self.calls)
+
+    def test_the_certificate_the_panel_is_linked_to_comes_first(self):
+        self.config_file_layout()
+        self.image_placeholder(self.other_name)
+        self.certificate_for_the_name(self.host)
+        self.assertEqual('updated', self.refresh())
+        self.assertIn(self.other_name[0].strip(), self.target.read_bytes())
+
+    def test_nothing_changes_when_openssl_cannot_be_asked(self):
+        self.config_file_layout()
+        self.issue(self.host)
+        self.hostname = 'host.example.test'
+        with mock.patch('plogical.ftpConfiguration.subprocess.run', side_effect=FileNotFoundError):
+            self.assertEqual('no hostname certificate', self.refresh())
+        self.assertFalse(self.target.exists())
+
+    def test_the_full_name_of_the_server(self):
+        for name, full, expected in (
+                ('Host.Example.test', None, 'host.example.test'), ('host', 'host.example.test', 'host.example.test'),
+                ('host', 'localhost', None), ('host', 'localhost.localdomain', None), ('host', 'host', None),
+                ('a/x.y', None, None), ('host.example.test/x', None, None), ('.host.test', None, None),
+                ('', 'host.example.test', None)):
+            with self.subTest(name=name, full=full), \
+                    mock.patch('plogical.ftpConfiguration.socket.gethostname', return_value=name), \
+                    mock.patch('plogical.ftpConfiguration.socket.getfqdn', return_value=full):
+                self.assertEqual(expected, server_hostname())
+
     # --- what an administrator set up stays ---
+
+    def test_an_administrators_certificate_in_the_packages_place_is_kept(self):
+        config = self.config_file_layout()
+        packaged = self.root / 'etc/pki/pure-ftpd/pure-ftpd.pem'
+        packaged.parent.mkdir(parents=True)
+        packaged.write_bytes(self.own_issued[1] + self.own_issued[0])
+        self.issue(self.host)
+        self.assertEqual('own certificate kept', self.refresh())
+        self.assertEqual(config, self.config.read_text())
+        self.assertFalse(self.target.exists())
+        self.assertEqual([], self.calls)
+        # The file the package makes, or a hand-made copy of the hostname certificate, is no other choice.
+        for pair in (self.packaged, self.own, self.host):
+            packaged.write_bytes(pair[1] + pair[0])
+            self.config_file_layout()
+            self.assertEqual('updated', self.refresh())
+            self.assertIn('CertFile                    %s\n' % self.target, self.config.read_text())
 
     def test_an_administrators_certificate_in_the_file_is_kept(self):
         for layout in (self.config_file_layout, self.wrapper_layout):
