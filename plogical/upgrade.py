@@ -6645,30 +6645,41 @@ pm.max_spare_servers = 3
             Upgrade.stdOut('Preserving CSF; automatic Imunify integration repair was skipped.')
         elif os.path.exists(integrationConfig):
             try:
-                with open(integrationConfig, 'r') as f:
+                with open(integrationConfig, 'r', encoding='utf-8', errors='surrogateescape') as f:
                     configContent = f.read()
 
                 from plogical.imunify_integration import (
+                    IMUNIFY_AV_UI,
+                    chmod_imunify_execute_files,
                     detect_imunify_product,
                     ensure_clscripts_executable,
+                    installed_imunify_product,
                     integration_conf_needs_repair,
                     repair_integration_conf,
                 )
 
                 product = detect_imunify_product(configContent)
                 if product and integration_conf_needs_repair(integrationConfig):
-                    repair_integration_conf(integrationConfig)
+                    if repair_integration_conf(integrationConfig) is None:
+                        Upgrade.stdOut("%s holds an administrator's own settings and was left as it is."
+                                       % integrationConfig)
                 ensure_clscripts_executable()
 
-                if product == 'av':
+                # The file names an interface folder, not the product: a server that went from
+                # ImunifyAV to Imunify360 keeps the ImunifyAV folder in it.
+                installed = installed_imunify_product()
+                if installed == '360' and product != '360':
+                    Upgrade.stdOut("Imunify360 is installed; it is kept with its own interface folder.")
+                    if product == 'av':
+                        chmod_imunify_execute_files(IMUNIFY_AV_UI)
+
+                elif product == 'av':
                     # This is ImunifyAV configuration
                     Upgrade.stdOut("Detected ImunifyAV configuration, reconfiguring...")
                     imunifyAVPath = '/usr/local/CyberCP/public/imunifyav'
 
                     if os.path.exists(imunifyAVPath):
-                        execPath = "/usr/local/CyberCP/bin/python /usr/local/CyberCP/CLManager/CageFS.py"
-                        command = execPath + " --function submitinstallImunifyAV"
-                        Upgrade.executioner(command, command, 1)
+                        Upgrade.reinstallImunifyAV()
 
                         # Set permissions on ImunifyAV execute file
                         imunifyAVExecute = '/usr/local/CyberCP/public/imunifyav/bin/execute.py'
@@ -6687,13 +6698,7 @@ pm.max_spare_servers = 3
                     imunify360Path = '/usr/local/CyberCP/public/imunify'
 
                     if os.path.exists(imunify360Path):
-                        # Check if Imunify360 is actually installed on the system
-                        imunify360Installed = False
-                        if os.path.exists('/usr/bin/imunify360-agent') or os.path.exists('/opt/imunify360'):
-                            imunify360Installed = True
-                            Upgrade.stdOut("Imunify360 system installation detected")
-
-                        if imunify360Installed:
+                        if installed == '360':
                             Upgrade.stdOut("Imunify360 directory found and system is installed, ensuring proper integration...")
                             # Reinstall Imunify360 firewall to ensure integration
                             command = "yum reinstall imunify360-firewall-generic -y" if os.path.exists(Upgrade.CentOSPath) else "apt install --reinstall imunify360-firewall-generic -y"
@@ -6726,6 +6731,18 @@ pm.max_spare_servers = 3
         Upgrade.reportIncomplete()
 
     @staticmethod
+    def reinstallImunifyAV():
+        """Run the panel's ImunifyAV installer again, never on a server that has Imunify360."""
+        from plogical.imunify_integration import imunifyav_reinstall_refusal
+        refusal = imunifyav_reinstall_refusal()
+        if refusal:
+            Upgrade.stdOut(refusal)
+            return False
+        execPath = "/usr/local/CyberCP/bin/python /usr/local/CyberCP/CLManager/CageFS.py"
+        command = execPath + " --function submitinstallImunifyAV"
+        return Upgrade.executioner(command, command, 1)
+
+    @staticmethod
     def restoreImunify360():
         """Restore and reconfigure Imunify360 after upgrade"""
         if preserving_csf():
@@ -6745,11 +6762,13 @@ pm.max_spare_servers = 3
 
             restored = False
 
+            from plogical.imunify_integration import installed_imunify_product
+
             # Handle main Imunify360 firewall
             if os.path.exists(imunifyPath):
                 Upgrade.stdOut("Imunify360 directory found, checking if reinstallation is needed...")
-                # Check if Imunify360 is actually installed on the system
-                if os.path.exists('/usr/bin/imunify360-agent') or os.path.exists('/opt/imunify360'):
+                # ImunifyAV keeps files in /opt/imunify360 too, so the package decides.
+                if installed_imunify_product() == '360':
                     Upgrade.stdOut("Imunify360 appears to be installed on system, ensuring proper integration...")
                     # Reinstall to ensure proper integration
                     command = "yum reinstall imunify360-firewall-generic -y" if os.path.exists(Upgrade.CentOSPath) else "apt install --reinstall imunify360-firewall-generic -y"
@@ -6765,9 +6784,7 @@ pm.max_spare_servers = 3
             if os.path.exists(imunifyAVPath):
                 Upgrade.stdOut("ImunifyAV directory found, reconfiguring...")
                 if os.path.exists(configPath):
-                    execPath = "/usr/local/CyberCP/bin/python /usr/local/CyberCP/CLManager/CageFS.py"
-                    command = execPath + " --function submitinstallImunifyAV"
-                    if Upgrade.executioner(command, command, 1):
+                    if Upgrade.reinstallImunifyAV():
                         Upgrade.stdOut("ImunifyAV reconfigured successfully")
                         restored = True
 

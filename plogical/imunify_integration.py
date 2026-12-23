@@ -17,6 +17,8 @@ IMUNIFY_AV_UI = '/usr/local/CyberCP/public/imunifyav'
 IMUNIFY_360_UI = '/usr/local/CyberCP/public/imunify'
 CLSCRIPT_DIR = '/usr/local/CyberCP/CLScript'
 DEPLOY_TMP = '/tmp/cyberpanel-imunify-deploy'
+IMUNIFY_360_PACKAGE = 'imunify360-firewall'
+IMUNIFY_AV_PACKAGE = 'imunify-antivirus'
 INSTALL_STATUS_PATH = '/home/cyberpanel/switchLSWSStatus'
 PANEL_PYTHON = '/usr/local/CyberCP/bin/python'
 CAGEFS_MANAGER = '/usr/local/CyberCP/CLManager/CageFS.py'
@@ -89,12 +91,109 @@ def detect_imunify_product(config_content):
     return None
 
 
+def _query_package_manager(command):
+    environment = dict(os.environ, LC_ALL='C')
+    try:
+        result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, timeout=120, env=environment)
+    except FileNotFoundError:
+        return None
+    except (OSError, subprocess.TimeoutExpired):
+        return 'failed', ''
+    return result.returncode, (result.stdout + result.stderr).decode('utf-8', 'replace').strip()
+
+
+def package_installed(name):
+    """True or False from rpm and dpkg, or None when they give no clear answer."""
+    answers = []
+    answer = _query_package_manager(['rpm', '-q', name])
+    if answer is not None:
+        code, text = answer
+        # With a damaged database rpm says "is not installed" too, after its error.
+        absent = 'package %s is not installed' % name in text and 'error:' not in text
+        answers.append(True if code == 0 else False if absent else None)
+    answer = _query_package_manager(['dpkg-query', '-W', '-f=${db:Status-Status}', name])
+    if answer is not None:
+        code, text = answer
+        if code == 0:
+            # Half-installed counts as installed: the product is on the server.
+            answers.append(text not in ('not-installed', 'config-files'))
+        else:
+            answers.append(False if 'no packages found matching' in text else None)
+    if True in answers:
+        return True
+    return None if None in answers or not answers else False
+
+
+def installed_imunify_product():
+    """The Imunify product that is installed: ``360``, ``av``, None, or ``unknown``.
+
+    Imunify360 brings the ImunifyAV package with it. Both keep files in /opt/imunify360, both
+    have /usr/bin/imunify360-agent (a link to its own program with ImunifyAV), and both are
+    described by the same integration.conf, whose ui_path may be any folder. Only the
+    Imunify360 package tells the two apart.
+    """
+    full = package_installed(IMUNIFY_360_PACKAGE)
+    if full is None:
+        return 'unknown'
+    if full:
+        return '360'
+    return 'av' if package_installed(IMUNIFY_AV_PACKAGE) else None
+
+
 def _read_config(config_path):
     try:
-        with open(config_path, 'r') as handle:
+        with open(config_path, 'r', encoding='utf-8', errors='surrogateescape') as handle:
             return handle.read()
     except OSError:
         return None
+
+
+def _config_settings(content):
+    """The (section, option, value) settings of a file, or None when it holds anything else."""
+    settings, section = set(), None
+    for raw_line in content.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith('[') and line.endswith(']'):
+            section = line[1:-1].strip()
+            continue
+        option, separator, value = line.partition('=')
+        if not separator or line.startswith(('#', ';')):
+            return None
+        settings.add((section, option.strip(), value.strip()))
+    return settings
+
+
+def panel_wrote_integration_conf(content):
+    """Whether integration.conf holds nothing but settings the panel writes itself.
+
+    Older releases wrote fewer of them. A setting with another value, a setting the panel does
+    not know or a comment comes from an administrator, and such a file is not written again.
+    """
+    settings = _config_settings(content)
+    return settings is not None and settings <= (
+        _config_settings(build_imunifyav_integration_conf())
+        | _config_settings(build_imunify360_integration_conf()))
+
+
+def imunifyav_reinstall_refusal(config_path=INTEGRATION_CONF):
+    """Why an upgrade must not run the ImunifyAV installer on this server, or None.
+
+    That installer first removes every Imunify package it finds, Imunify360 included.
+    """
+    installed = installed_imunify_product()
+    if installed == '360':
+        return 'Imunify360 is installed; ImunifyAV is not installed over it.'
+    if installed == 'unknown':
+        return ('The package manager did not say whether Imunify360 is installed; '
+                'ImunifyAV was not reinstalled.')
+    content = _read_config(config_path)
+    product = detect_imunify_product(content) if content is not None else None
+    if product == 'av' or (product == '360' and installed == 'av'):
+        return None
+    return 'The Imunify integration file does not name the ImunifyAV folder of the panel; it was left as it is.'
 
 
 def write_integration_conf(content, config_path=INTEGRATION_CONF):
@@ -135,9 +234,19 @@ def integration_conf_needs_repair(config_path=INTEGRATION_CONF):
     )
 
 
-def repair_integration_conf(config_path=INTEGRATION_CONF):
+def write_imunifyav_integration_conf(config_path=INTEGRATION_CONF):
+    """Write the panel's ImunifyAV settings unless an administrator's own are there; True when written."""
     body = _read_config(config_path)
-    if body is None:
+    if body is not None and not panel_wrote_integration_conf(body):
+        return False
+    write_integration_conf(build_imunifyav_integration_conf(), config_path)
+    return True
+
+
+def repair_integration_conf(config_path=INTEGRATION_CONF):
+    """Complete a file an older panel release wrote; an administrator's own file is left alone."""
+    body = _read_config(config_path)
+    if body is None or not panel_wrote_integration_conf(body):
         return None
 
     product = detect_imunify_product(body)
