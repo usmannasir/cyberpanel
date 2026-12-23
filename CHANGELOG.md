@@ -422,6 +422,30 @@ changing anything and leave one copy of each Python package in the panel.
   once when it does. A server without a hostname certificate, and an FTP
   certificate you installed yourself, are left as they are.
 
+### Fixed later in build 22 (2026-12-23)
+- FTP: "Reset FTP" no longer locks every FTP account out on AlmaLinux 9
+  and 10. After a reset the FTP server refused all logins with "530 Login
+  authentication failed" although the passwords were right: the reset told
+  the FTP server to expect passwords in a form these systems do not store.
+  The update corrects that setting where it is wrong and restarts the FTP
+  server once when it does. If logins are still refused on a server that
+  was upgraded after the reset, run "systemctl restart pure-ftpd" once.
+  FTP accounts and passwords are not changed.
+- FTP: on servers made from some hosting companies' images, FTP over TLS
+  served the image's self-signed placeholder certificate, even when the
+  server's hostname had a valid certificate. A placeholder is no longer
+  used, and the update gives the FTP server the valid certificate of the
+  server's hostname. An FTP certificate you installed yourself is left as
+  it is.
+- Imunify: an upgrade no longer replaces Imunify360 with ImunifyAV on a
+  server where Imunify360 was installed over ImunifyAV, and it no longer
+  overwrites an Imunify integration.conf you changed yourself. Servers with
+  ImunifyAV are upgraded as before. An upgrade does not bring back an
+  Imunify360 that an earlier upgrade removed; install it again with your
+  licence key.
+- Upgrade: a server with Imunify360 is no longer refused with the message
+  about CSF when /etc/csf holds nothing but Imunify360's own file.
+
 ## v3.0.21 (build 21) — 2026-11-25
 
 Upgrades from releases older than 3.0.8 no longer stop at the mail check, and
