@@ -618,7 +618,9 @@ class NativeExitRaceTests(unittest.TestCase):
         with patch.object(Path,'read_text',denied):
             with self.assertRaises(PermissionError):self.service._native_state()
         (self.proc/'123/cgroup').write_text('0::/system.slice/other.service\n')
-        with self.assertRaisesRegex(RuntimeError,'unrecognized systemd'):self.service._native_state()
+        # An installed service (see TransientServiceTests for what systemd is asked about it).
+        with patch.object(control.OLSService,'passing_service',return_value=False):
+            with self.assertRaisesRegex(RuntimeError,'unrecognized systemd'):self.service._native_state()
 
     def test_repeated_pending_race_cannot_extend_stop_deadline(self):
         self.service.draining=None;self.service._draining_processes={}
@@ -1904,4 +1906,221 @@ class SupervisedOutsideUnitTests(unittest.TestCase):
         self.status = 'litespeed is running with PID 140.'
         self.units['lshttpd.service'] = ('active', '140')
         with self.assertRaises(control.OLSStartedDuringStop):
+            self.service._native_state()
+
+
+class TransientServiceTests(unittest.TestCase):
+    """A master inside a transient service (systemd-run) that does not manage it.
+
+    As reported for two AlmaLinux 9 servers (December 2026): OpenLiteSpeed had been
+    started by `lswsctrl` from a command that ran in run-<id>.service, every restart
+    after that kept it there, and the upgrade refused with "An unrecognized systemd
+    service owns the OLS master".
+    """
+    TRANSIENT = '0::/system.slice/run-r6f0a1c.service\n'
+    SERVICE = '0::/system.slice/lshttpd.service\n'
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.binary = self.root / 'bin/openlitespeed'
+        self.binary.parent.mkdir()
+        self.binary.write_bytes(b'installed core fixture')
+        self.proc = self.root / 'proc'
+        self.proc.mkdir()
+        self.process(123, 1, '11')
+        self.process(124, 123, '22')
+        self.service = control.OLSService(self.root, self.proc)
+        self.units = {'lshttpd.service': ('active', '123')}
+        # What systemd reports for the service that holds the master.
+        self.holder = {'Id': 'run-r6f0a1c.service', 'LoadState': 'loaded', 'ActiveState': 'active',
+                       'Transient': 'yes', 'Restart': 'no', 'ExecStop': '', 'ExecStopPost': ''}
+        self.status = 'litespeed is running with PID 123.'
+        self.asked = []
+        for target in ('controller', 'systemd'):
+            patcher = patch.object(self.service, target, return_value=None)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for patcher in (patch.object(control, 'run', side_effect=self.answer),
+                        patch.object(Path, 'is_dir', return_value=True), patch('builtins.print')):
+            self.said = patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def process(self, pid, parent, ticks, cgroup=None):
+        entry = self.proc / str(pid)
+        entry.mkdir()
+        (entry / 'comm').write_text('litespeed\n')
+        (entry / 'exe').symlink_to(self.binary)
+        fields = ['S', str(parent)] + ['0'] * 17 + [ticks]
+        (entry / 'stat').write_text('%s (litespeed) %s\n' % (pid, ' '.join(fields)))
+        (entry / 'cgroup').write_text(self.TRANSIENT if cgroup is None else cgroup)
+        (entry / 'cmdline').write_bytes(b'openlitespeed (lshttpd - main)\x00')
+
+    def remove(self, pid):
+        for path in (self.proc / str(pid)).iterdir():
+            path.unlink()
+        (self.proc / str(pid)).rmdir()
+
+    def answer(self, command, timeout=30):
+        if command[:2] == ['systemctl', 'show'] and command[2] not in control.VENDOR_UNITS:
+            self.asked.append(command[2])
+            if self.holder is None:
+                return SimpleNamespace(returncode=1, stdout='')
+            return SimpleNamespace(returncode=0, stdout=''.join(
+                '%s=%s\n' % item for item in self.holder.items()))
+        if command[:2] == ['systemctl', 'show']:
+            name = command[2] if command[2] in self.units else 'lshttpd.service'
+            state, main = self.units[name]
+            return SimpleNamespace(returncode=0, stdout='Id=%s\nLoadState=loaded\nActiveState=%s\nMainPID=%s\n'
+                                   % (name, state, main))
+        self.assertEqual(command, [str(self.service.control), 'status'])
+        return SimpleNamespace(returncode=0, stdout=self.status)
+
+    def test_the_vendor_unit_that_names_the_master_manages_it_from_outside(self):
+        state = self.service._native_state()
+        self.assertEqual(state, (123, '11', 'lshttpd.service'))
+        self.assertEqual(self.service.unit, 'lshttpd.service')
+        self.assertTrue(self.service.outside_its_unit(state))
+        self.assertIn('inside the transient service run-r6f0a1c.service', self.said.call_args[0][0])
+        # Asked once: what was established is kept for the checks that follow.
+        self.service._native_state()
+        self.assertEqual(self.asked, ['run-r6f0a1c.service'])
+        self.assertEqual(self.said.call_count, 1)
+
+    def test_without_a_unit_that_names_it_it_is_a_manual_instance(self):
+        self.units['lshttpd.service'] = ('inactive', '0')
+        self.assertEqual(self.service._native_state(), (123, '11', None))
+        self.assertIsNone(self.service.unit)
+
+    def test_a_transient_service_that_has_ended_but_still_holds_the_processes_is_the_same(self):
+        # systemd-run -p KillMode=process: the command has exited, the unit is dead, the processes stay.
+        for state in ('inactive', 'failed'):
+            with self.subTest(state):
+                self.setUp()
+                self.holder['ActiveState'] = state
+                self.assertEqual(self.service._native_state(), (123, '11', 'lshttpd.service'))
+
+    def test_an_installed_service_is_still_refused_and_the_refusal_says_what_to_do(self):
+        self.holder.update(Id='other.service', Transient='no')
+        for pid in (123, 124):
+            (self.proc / str(pid) / 'cgroup').write_text('0::/system.slice/other.service\n')
+        with self.assertRaisesRegex(RuntimeError, 'An unrecognized systemd service owns the OLS master: '
+                                                  r'other\.service\. .*systemctl start lsws') as raised:
+            self.service._native_state()
+        self.assertLess(len(str(raised.exception)), 600)  # the panel page shows about 900 characters
+        self.assertEqual(self.said.call_count, 0)
+
+    def test_a_transient_service_that_could_act_on_openlitespeed_is_still_refused(self):
+        cases = {'restarts itself': {'Restart': 'always'}, 'restarts on failure': {'Restart': 'on-failure'},
+                 'has a stop command': {'ExecStop': '{ path=/bin/sh ; argv[]=/bin/sh -c true ; }'},
+                 'has a command after stopping': {'ExecStopPost': '{ path=/bin/true ; argv[]=/bin/true ; }'},
+                 'is stopping': {'ActiveState': 'deactivating'}, 'is another unit': {'Id': 'alias.service'},
+                 'is not loaded': {'LoadState': 'not-found'}, 'old systemd without the property': {'Transient': None}}
+        for name, change in cases.items():
+            with self.subTest(name):
+                self.setUp()
+                self.holder.update(change)
+                self.holder = {key: value for key, value in self.holder.items() if value is not None}
+                with self.assertRaisesRegex(RuntimeError,
+                                            'unrecognized systemd service owns the OLS master: run-r6f0a1c'):
+                    self.service._native_state()
+        self.setUp()
+        self.holder = None  # systemctl show fails
+        with self.assertRaisesRegex(RuntimeError, 'unrecognized systemd service'):
+            self.service._native_state()
+
+    def test_without_systemd_nothing_is_asked_and_the_service_is_refused(self):
+        with patch.object(Path, 'is_dir', return_value=False), \
+                self.assertRaisesRegex(RuntimeError, 'unrecognized systemd service'):
+            self.service._native_state()
+        self.assertEqual(self.asked, [])
+
+    def test_it_is_stopped_through_the_vendor_unit_and_started_inside_it(self):
+        original = self.service._native_state()
+        polls = []
+
+        def stop(command, **kwargs):
+            self.assertEqual(command, ['systemctl', 'stop', 'lshttpd.service'])
+            self.units['lshttpd.service'] = ('inactive', '0')
+            return SimpleNamespace(returncode=0)
+
+        def drain(delay):
+            polls.append(delay)
+            if len(polls) == 1:      # the master ends first; its worker is left under init, in the transient service
+                self.remove(123)
+                self.status = 'litespeed is not running.'
+                stat_file = self.proc / '124/stat'
+                stat_file.write_text(stat_file.read_text().replace(') S 123 ', ') S 1 '))
+                self.holder = None   # the transient service may be gone by now
+            elif len(polls) == 2:
+                self.remove(124)
+
+        with patch.object(control.watchdog, 'inspect_watchdog', return_value=[]), \
+                patch.object(self.service, 'verify_mapped_bundle'), \
+                patch.object(control.subprocess, 'run', side_effect=stop), \
+                patch.object(control.time, 'sleep', side_effect=drain):
+            self.assertIsNone(self.service.change('stop', original))
+        self.assertEqual(polls, [.25, .25])
+        self.process(130, 1, '33', cgroup=self.SERVICE)
+        self.status = 'litespeed is running with PID 130.'
+        self.units['lshttpd.service'] = ('active', '130')
+        current = self.service._native_state()
+        self.assertEqual(current, (130, '33', 'lshttpd.service'))
+        self.assertFalse(self.service.outside_its_unit(current))
+
+    def test_a_worker_that_turns_up_in_another_service_still_refuses_the_stop(self):
+        original = self.service._native_state()
+
+        def stop(command, **kwargs):
+            self.units['lshttpd.service'] = ('inactive', '0')
+            self.remove(123)
+            self.status = 'litespeed is not running.'
+            (self.proc / '124/cgroup').write_text('0::/system.slice/other.service\n')
+            return SimpleNamespace(returncode=0)
+
+        with patch.object(control.watchdog, 'inspect_watchdog', return_value=[]), \
+                patch.object(self.service, 'verify_mapped_bundle'), \
+                patch.object(control.subprocess, 'run', side_effect=stop), \
+                patch.object(control.time, 'sleep'), \
+                self.assertRaisesRegex(RuntimeError, 'other.service'):
+            self.service.change('stop', original)
+
+    def test_its_configuration_is_reloaded_by_a_stop_and_a_start_through_the_unit(self):
+        original = self.service._native_state()
+        commands = []
+
+        def act(command, **kwargs):
+            commands.append(command)
+            if command[1] == 'stop':
+                self.units['lshttpd.service'] = ('inactive', '0')
+                self.remove(123)
+                self.remove(124)
+                self.status = 'litespeed is not running.'
+            elif command[1] == 'start':
+                self.process(130, 1, '33', cgroup=self.SERVICE)
+                self.status = 'litespeed is running with PID 130.'
+                self.units['lshttpd.service'] = ('active', '130')
+            return SimpleNamespace(returncode=0)
+
+        with patch.object(control.watchdog, 'inspect_watchdog', return_value=[]), \
+                patch.object(self.service, 'verify_mapped_bundle'), \
+                patch.object(control.subprocess, 'run', side_effect=act), \
+                patch.object(control.time, 'sleep'):
+            self.service.reload(original)
+        self.assertEqual(commands, [['systemctl', 'stop', 'lshttpd.service'], ['systemctl', 'start', 'lshttpd.service']])
+
+    def test_an_earlier_generation_in_the_same_transient_service_is_recognised(self):
+        # `systemctl restart lsws` within two seconds of the stop: the new main is forked by the old one.
+        self.process(140, 1, '44')
+        self.process(141, 140, '45')
+        self.status = 'litespeed is running with PID 140.'
+        with self.assertRaises(control.OLSPreviousGeneration) as raised:
+            self.service._native_state()
+        self.assertEqual(raised.exception.generation, {123: '11', 124: '22'})
+        self.assertEqual(self.service.unit, 'lshttpd.service')
+
+    def test_a_stray_main_in_another_transient_service_stays_unmanaged(self):
+        self.process(110, 1, '5', cgroup='0::/system.slice/run-r999.service\n')
+        with self.assertRaisesRegex(RuntimeError, 'An unmanaged OLS process is also running: PID 110 '):
             self.service._native_state()
