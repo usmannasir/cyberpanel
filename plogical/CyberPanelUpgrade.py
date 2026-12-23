@@ -30,9 +30,9 @@ class UpgradeCyberPanel:
             pass
 
     def UpgardeNow(self):
-        from cyberpanel_firewall_migration import CSF_UPGRADE_MESSAGE
+        from cyberpanel_firewall_migration import CSF_UPGRADE_MESSAGE, csf_present
 
-        if os.path.lexists('/etc/csf'):
+        if csf_present():
             self.PostStatus(CSF_UPGRADE_MESSAGE + ' [404]')
             return 0
 

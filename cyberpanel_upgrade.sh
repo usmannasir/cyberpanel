@@ -20,6 +20,11 @@ export HOME=/root
 
 Check_CSF_Migration() {
   [[ -e /etc/csf || -L /etc/csf ]] || return 0
+  # Imunify360 puts its imunify_allow.conf there on every server; that file alone is not CSF.
+  if [[ ! -L /etc/csf && "$(ls -A /etc/csf 2>/dev/null)" = "imunify_allow.conf" ]] &&
+     ! ls -d /usr/local/csf /usr/sbin/csf /usr/sbin/lfd 2>/dev/null | grep -q .; then
+    return 0
+  fi
   local preserve=0 argument
   for argument in "$@"; do
     [[ "$argument" = "--preserve-csf" ]] && preserve=1

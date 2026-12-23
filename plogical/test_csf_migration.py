@@ -48,13 +48,16 @@ class CSFMigrationTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
         self.csf = self.root / 'csf'
+        self.installed = []
         self.process = Mock()
         self.process.check_output.side_effect = ReachedUpgradeWork
         self.os = types.SimpleNamespace(
             path=types.SimpleNamespace(
-                lexists=lambda p: os.path.lexists(self.csf) if p == '/etc/csf' else False,
+                lexists=lambda p: os.path.lexists(self.csf) if p == '/etc/csf' else p in self.installed,
                 exists=lambda p: self.csf.exists() if p == '/etc/csf' else False,
+                islink=lambda p: self.csf.is_symlink() if p == '/etc/csf' else False,
             ),
+            listdir=lambda p: os.listdir(str(self.csf)) if p == '/etc/csf' else [],
             chdir=Mock(),
             # The upgrade sets git's stall limits in its own environment.
             environ={},
@@ -63,7 +66,8 @@ class CSFMigrationTests(unittest.TestCase):
                      'preserving_csf': lambda: False}
         if (ROOT / 'cyberpanel_firewall_migration.py').exists():
             definitions('cyberpanel_firewall_migration.py',
-                {'CSF_UPGRADE_MESSAGE', 'requireCSFMigration'}, namespace)
+                {'CSF_UPGRADE_MESSAGE', 'requireCSFMigration', 'csf_present', 'ROOTS', 'IMUNIFY_FILE'},
+                namespace)
         self.namespace = definitions('plogical/upgrade.py',
             {'CSF_UPGRADE_MESSAGE', 'requireCSFMigration', 'Upgrade'},
             namespace)
@@ -76,6 +80,9 @@ class CSFMigrationTests(unittest.TestCase):
         if kind == 'directory':
             self.csf.mkdir()
             (self.csf / 'csf.conf').write_text('TCP_IN = "22,443,2096"\nTCP_OUT = "53,443"\n')
+        elif kind == 'imunify':
+            self.csf.mkdir()
+            (self.csf / 'imunify_allow.conf').write_text('# Imunify360\n')
         elif kind == 'file':
             self.csf.write_text('unexpected filesystem object')
         elif kind == 'dangling':
@@ -124,6 +131,37 @@ class CSFMigrationTests(unittest.TestCase):
         with self.assertRaises(ReachedUpgradeWork):
             self.upgrade.upgrade('stable')
         self.process.check_output.assert_called_once_with(['apt', 'list'])
+
+    def test_only_the_file_of_imunify360_is_not_csf(self):
+        self.create_csf('imunify')
+        with self.assertRaises(ReachedUpgradeWork):
+            self.upgrade.upgrade('stable')
+        self.process.check_output.assert_called_once_with(['apt', 'list'])
+        self.assertTrue((self.csf / 'imunify_allow.conf').is_file())
+
+    def test_csf_beside_the_file_of_imunify360_still_refuses(self):
+        self.create_csf('imunify')
+        for program in ('/usr/local/csf', '/usr/sbin/csf', '/usr/sbin/lfd'):
+            with self.subTest(program=program):
+                self.installed[:] = [program]
+                self.assertTrue(self.namespace['csf_present']())
+        self.installed[:] = []
+        self.assertFalse(self.namespace['csf_present']())
+        for name in ('csf.conf', 'csf.allow', '.hidden'):
+            with self.subTest(name=name):
+                (self.csf / name).write_text('x')
+                self.assertTrue(self.namespace['csf_present']())
+                (self.csf / name).unlink()
+        (self.csf / 'imunify_allow.conf').unlink()
+        self.assertTrue(self.namespace['csf_present']())
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.upgrade.upgrade('stable')
+        self.assert_no_upgrade_work()
+
+    def test_a_folder_that_cannot_be_read_counts_as_csf(self):
+        self.create_csf('imunify')
+        self.os.listdir = Mock(side_effect=PermissionError)
+        self.assertTrue(self.namespace['csf_present']())
 
     def test_download_api_refuses_before_backup(self):
         self.create_csf()
@@ -239,9 +277,7 @@ class CSFRemovalTests(unittest.TestCase):
 
 class CSFCloudUpgradeTests(unittest.TestCase):
     def test_cloud_refusal_does_not_backup_or_restore_installation(self):
-        os_proxy = types.SimpleNamespace(path=types.SimpleNamespace(lexists=lambda p: True))
-        namespace = definitions('plogical/CyberPanelUpgrade.py',
-                                {'UpgradeCyberPanel'}, {'os': os_proxy})
+        namespace = definitions('plogical/CyberPanelUpgrade.py', {'UpgradeCyberPanel'}, {})
         cloud = namespace['UpgradeCyberPanel'].__new__(namespace['UpgradeCyberPanel'])
         cloud.branch = 'stable'
         cloud.PostStatus = Mock()
@@ -253,7 +289,8 @@ class CSFCloudUpgradeTests(unittest.TestCase):
                 raise AssertionError('upgrade import reached before cloud CSF refusal')
             return original_import(name, *args, **kwargs)
 
-        with patch('builtins.__import__', side_effect=guarded_import):
+        with patch('cyberpanel_firewall_migration.csf_present', return_value=True), \
+                patch('builtins.__import__', side_effect=guarded_import):
             self.assertEqual(0, cloud.UpgardeNow())
         cloud.RestoreOldCP.assert_not_called()
         cloud.PostStatus.assert_called_once()
@@ -291,11 +328,11 @@ class CSFUpgradeRequestTests(unittest.TestCase):
 
         namespace = definitions('baseTemplate/views.py', {'upgrade'}, {
             'ACLManager': acl, 'json': json, 'HttpResponse': lambda data: data,
-            'os': types.SimpleNamespace(path=types.SimpleNamespace(lexists=lambda p: present)),
         })
         request = types.SimpleNamespace(session={'userID': 10},
                                        body=json.dumps({'branchSelect': 'stable'}))
-        with patch('builtins.__import__', side_effect=test_import):
+        with patch('cyberpanel_firewall_migration.csf_present', return_value=present), \
+                patch('builtins.__import__', side_effect=test_import):
             response = namespace['upgrade'](request)
         return response, acl, worker, imports
 
@@ -333,14 +370,14 @@ class CSFUpgradeRequestTests(unittest.TestCase):
                     if isinstance(n, ast.FunctionDef) and n.name == 'ajaxPre')
         process = Mock()
         namespace = {'ProcessUtilities': process, 'json': json,
-                     'HttpResponse': lambda data: data,
-                     'os': types.SimpleNamespace(path=types.SimpleNamespace(lexists=lambda p: present))}
+                     'HttpResponse': lambda data: data}
         exec(compile(ast.Module(body=[method, ajax], type_ignores=[]),
                      'cloudAPI/cloudManager.py', 'exec'), namespace)
         instance = types.SimpleNamespace(data={'CyberPanelBranch': 'stable',
                                               'mail': 1, 'dns': 0, 'ftp': 1})
         instance.ajaxPre = types.MethodType(namespace['ajaxPre'], instance)
-        return namespace['SubmitCyberPanelUpgrade'](instance), process
+        with patch('cyberpanel_firewall_migration.csf_present', return_value=present):
+            return namespace['SubmitCyberPanelUpgrade'](instance), process
 
     def test_cloud_request_refuses_before_launch(self):
         response, process = self.cloud_request(True)
@@ -378,6 +415,11 @@ class CSFShellUpgradeTests(unittest.TestCase):
             if kind == 'directory':
                 marker.mkdir()
                 (marker / 'csf.conf').write_text('existing policy')
+            elif kind in ('imunify', 'imunify and csf'):
+                marker.mkdir()
+                (marker / 'imunify_allow.conf').write_text('')
+                if kind == 'imunify and csf':
+                    (marker / 'csf.conf').write_text('existing policy')
             elif kind == 'dangling':
                 marker.symlink_to(root / 'missing')
             fixtures = [
@@ -417,6 +459,15 @@ class CSFShellUpgradeTests(unittest.TestCase):
         self.assertEqual(1, result.returncode, result.stderr)
         self.assertTrue(retained)
         self.assertEqual([], logs)
+
+    def test_shell_continues_with_only_the_file_of_imunify360(self):
+        result, retained, logs = self.run_prefix('imunify')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn('READY', result.stdout)
+        self.assertTrue(retained)
+        result, retained, logs = self.run_prefix('imunify and csf')
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn('manual firewall migration', result.stderr)
 
     def test_shell_without_csf_retains_integration_and_continues(self):
         result, retained, logs = self.run_prefix('absent')
