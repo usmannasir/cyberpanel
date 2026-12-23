@@ -445,6 +445,24 @@ changing anything and leave one copy of each Python package in the panel.
   licence key.
 - Upgrade: a server with Imunify360 is no longer refused with the message
   about CSF when /etc/csf holds nothing but Imunify360's own file.
+- Upgrade: a server is no longer refused with "An unrecognized systemd
+  service owns the OLS master: run-....service". That happened when the web
+  server had once been started by a command that a tool ran through
+  systemd-run, as some remote consoles and management tools do: the web
+  server then stayed in that temporary service, also after "systemctl
+  restart lsws". The upgrade now sees that such a service does not manage
+  the web server and goes on. Where the web server's own service (lsws) is
+  active, the upgrade stops and starts the web server through it and leaves
+  it there. A web server inside an installed service of another name is
+  refused as before; the message now says how to move it back.
+- Upgrade: a web server watchdog ("watchdog lsws") that runs as a systemd
+  service of its own, or that cron started, no longer stops the upgrade
+  with "Cannot verify the CyberPanel OLS watchdog". The upgrade replaces
+  the old watchdog script as before and lets the service start the new
+  one, so the watchdog stays in its service. A watchdog service that also
+  runs other commands or other programs is still refused; the message now
+  names the service and says what to do. The websites are not away for
+  longer than in any other upgrade.
 
 ## v3.0.21 (build 21) — 2026-11-25
 
