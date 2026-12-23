@@ -1,6 +1,7 @@
 import base64
 import os
 import re
+import socket
 import stat
 import subprocess
 import tempfile
@@ -44,12 +45,49 @@ FTP_CERTIFICATE_NOTE = (FTP_CERTIFICATE_MARK + b": a copy of the certificate of 
                         b"# It is replaced when that certificate is renewed.\n")
 
 
-def hostname_certificate(root='/'):
-    """Certificate chain and key files of the server's hostname certificate, or None.
+def _openssl_x509(path, *arguments):
+    """What "openssl x509" prints about the first certificate of a file; '' when it cannot be asked."""
+    try:
+        # The exit code of these checks differs between OpenSSL versions; their text does not.
+        result = subprocess.run(('openssl', 'x509', '-in', path, '-noout') + arguments, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60,
+                                env=dict(os.environ, LC_ALL='C'))
+    except (OSError, subprocess.TimeoutExpired):
+        return ''
+    return result.stdout.decode('utf-8', 'replace')
 
-    Issuing the hostname certificate links the panel's own certificate and key to
-    /etc/letsencrypt/live/<hostname>/. Until then they are the installer's self-signed files.
+
+def _issued_by_an_authority(path):
+    """Whether the first certificate of a file can be read and is not self-signed.
+
+    AlmaLinux and Rocky Linux packages make theirs with sscg, which signs it with an authority
+    made up for that one certificate ("OU=ca-" and a number). That counts as self-signed too.
     """
+    names = dict(re.findall(r'(?m)^(subject|issuer)=(.*)$', _openssl_x509(path, '-subject', '-issuer')))
+    return (len(names) == 2 and names['subject'].strip() != names['issuer'].strip()
+            and re.search(r'O ?= ?Unspecified, OU ?= ?ca-[0-9]+', names['issuer']) is None)
+
+
+def _valid_for(path, hostname):
+    """Whether an authority issued this certificate for the name, and it has not expired."""
+    return (_issued_by_an_authority(path)
+            and '(STAGING)' not in _openssl_x509(path, '-issuer')
+            and 'Certificate will not expire' in _openssl_x509(path, '-checkend', '0')
+            and 'does match certificate' in _openssl_x509(path, '-checkhost', hostname))
+
+
+def server_hostname():
+    """The full name of this server in small letters, or None when it has none."""
+    name = socket.gethostname()
+    if '.' not in name:
+        full = socket.getfqdn(name)
+        name = full if full.lower().startswith(name.lower() + '.') else ''
+    name = name.lower()
+    return name if re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9-]*[a-z0-9]', name) else None
+
+
+def _panel_certificate(root):
+    """The files the panel's own certificate and key are linked to under /etc/letsencrypt/live, or None."""
     live = os.path.join(root, 'etc/letsencrypt/live')
     files = []
     for link, name in (('usr/local/lscp/conf/cert.pem', 'fullchain.pem'),
@@ -65,6 +103,30 @@ def hostname_certificate(root='/'):
     if os.path.dirname(files[0]) != os.path.dirname(files[1]):
         return None
     return files[0], files[1]
+
+
+def hostname_certificate(root='/', hostname=None):
+    """Certificate chain and key files of the server's hostname certificate, or None.
+
+    Issuing the hostname certificate links the panel's own certificate and key to
+    /etc/letsencrypt/live/<hostname>/. Until then they are the installer's self-signed files,
+    or links to them: server images made by hosting companies keep a self-signed placeholder
+    in a folder there. A self-signed certificate is never taken for the hostname certificate.
+
+    Without such links the certificate in the folder named like this server is taken, when an
+    authority issued it for that name and it has not expired.
+    """
+    files = _panel_certificate(root)
+    if files is not None and _issued_by_an_authority(files[0]):
+        return files
+    hostname = hostname or server_hostname()
+    if not hostname:
+        return None
+    folder = os.path.join(root, 'etc/letsencrypt/live', hostname)
+    files = os.path.join(folder, 'fullchain.pem'), os.path.join(folder, 'privkey.pem')
+    if all(os.path.isfile(name) for name in files) and _valid_for(files[0], hostname):
+        return files
+    return None
 
 
 def _first_certificate(pem):
@@ -92,6 +154,22 @@ def _panel_may_replace(existing, hostname_chain):
     if certificate is None or certificate == _first_certificate(hostname_chain):
         return True
     return b'www.example.com' in certificate and b'Denial' in certificate
+
+
+def _own_default_certificate(root, hostname_chain):
+    """Whether an administrator replaced the certificate Pure-FTPd reads when pure-ftpd.conf names none.
+
+    The package makes a self-signed one there. The hostname certificate itself, copied there by
+    hand, is no other choice: the panel's copy of it is also renewed.
+    """
+    path = os.path.join(root, 'etc/pki/pure-ftpd/pure-ftpd.pem')
+    if not os.path.isfile(path):
+        return False
+    with open(path, 'rb') as handle:
+        certificate = _first_certificate(handle.read())
+    if certificate is None or certificate == _first_certificate(hostname_chain):
+        return False
+    return _issued_by_an_authority(path)
 
 
 def _certificate_setting(config):
@@ -154,7 +232,7 @@ def _systemctl(*arguments):
         return 1
 
 
-def refresh_ftp_certificate(log=None, run=None, root='/'):
+def refresh_ftp_certificate(log=None, run=None, root='/', hostname=None):
     """Give Pure-FTPd the certificate of the server's hostname; returns what happened.
 
     Pure-FTPd loads one file that holds the key and the certificate chain. The Debian and
@@ -165,15 +243,20 @@ def refresh_ftp_certificate(log=None, run=None, root='/'):
 
     Nothing changes on a server without a hostname certificate. Nothing the administrator set
     up is replaced: another CertFile or CertFileAndKey line, or another certificate already in
-    the file. A running server is restarted only when the file or the setting changed, and when
-    it does not come back the previous file and setting are put back.
+    the file or in the package's own place. A running server is restarted only when the file or
+    the setting changed, and when it does not come back the previous file and setting are put
+    back.
     """
     log = log or (lambda message: None)
     run = run or _systemctl
-    files = hostname_certificate(root)
+    files = hostname_certificate(root, hostname)
     if files is None:
         return 'no hostname certificate'
     hostname = os.path.basename(os.path.dirname(files[0]))
+    with open(files[1], 'rb') as handle:
+        key = handle.read().strip()
+    with open(files[0], 'rb') as handle:
+        chain = handle.read().strip()
     target = os.path.join(root, 'etc/ssl/private/pure-ftpd.pem')
     config_path = os.path.join(root, 'etc/pure-ftpd/pure-ftpd.conf')
 
@@ -187,16 +270,16 @@ def refresh_ftp_certificate(log=None, run=None, root='/'):
             old_config = handle.read()
         setting = _certificate_setting(old_config)
         if setting is None:
+            if _own_default_certificate(root, chain):
+                log('Pure-FTPd keeps the certificate an administrator put in %s; the certificate of %s was not '
+                    'given to it.' % (os.path.join(root, 'etc/pki/pure-ftpd/pure-ftpd.pem'), hostname))
+                return 'own certificate kept'
             new_config = _with_certificate_setting(old_config, target)
         elif setting != ('certfile', target):
             log('Pure-FTPd keeps the certificate named in %s; the certificate of %s was not given to it.'
                 % (config_path, hostname))
             return 'own certificate kept'
 
-    with open(files[1], 'rb') as handle:
-        key = handle.read().strip()
-    with open(files[0], 'rb') as handle:
-        chain = handle.read().strip()
     bundle = FTP_CERTIFICATE_NOTE + key + b'\n' + chain + b'\n'
     old_bundle = None
     if os.path.lexists(target):
