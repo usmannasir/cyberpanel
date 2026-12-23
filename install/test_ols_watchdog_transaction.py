@@ -2,11 +2,13 @@
 import fcntl
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -229,6 +231,287 @@ class WatchdogScopeTests(unittest.TestCase):
                 with self.subTest(scope=scope):
                     (entry / 'cgroup').write_text(scope + '\n')
                     self.assertEqual(manual_session(entry), allowed)
+
+
+class WatchdogServiceTests(unittest.TestCase):
+    """A legacy monitor that runs inside a systemd service.
+
+    Reported for AlmaLinux 9 (December 2026): the watchdog had been given a unit of
+    its own, and every upgrade stopped with "Cannot verify the CyberPanel OLS watchdog".
+    """
+    GROUP = '/system.slice/cp-watchdog.service'
+
+    def setUp(self):
+        import plogical.olsWatchdog as module
+        self.module = module
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.proc = Path(directory.name)
+        self.process(400, self.GROUP)
+        self.record = (400, '900', 'legacy', 1, ['lsws'])
+        self.shown = {'Id': 'cp-watchdog.service', 'LoadState': 'loaded', 'ActiveState': 'active',
+                      'SubState': 'running', 'MainPID': '400', 'ControlGroup': self.GROUP,
+                      'RemainAfterExit': 'no', 'ExecStartPre': '', 'ExecStartPost': '', 'ExecStop': '',
+                      'ExecStopPost': ''}
+        self.commands = []
+        patcher = patch.object(module.subprocess, 'run', side_effect=self.systemctl)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def process(self, pid, group):
+        entry = self.proc / str(pid)
+        entry.mkdir()
+        (entry / 'cgroup').write_text('0::%s\n' % group)
+        return entry
+
+    def systemctl(self, command, **kwargs):
+        self.commands.append(command)
+        self.assertEqual(command[:2], ['systemctl', 'show'])
+        if self.shown is None:
+            return SimpleNamespace(returncode=1, stdout='')
+        return SimpleNamespace(returncode=0, stdout=''.join('%s=%s\n' % item for item in self.shown.items()))
+
+    def owning(self):
+        return self.module.owning_service(self.record, self.proc)
+
+    def test_the_main_process_of_its_own_service_is_restarted_by_systemd(self):
+        self.assertEqual(self.owning(), ('cp-watchdog.service', self.GROUP, True))
+        self.assertEqual(self.commands[0][2], 'cp-watchdog.service')
+
+    def test_a_template_instance_in_its_own_slice_is_found_by_its_unit_name(self):
+        group = '/system.slice/system-watch.slice/watch@lsws.service'
+        (self.proc / '400/cgroup').write_text('0::%s\n' % group)
+        self.shown.update(Id='watch@lsws.service', ControlGroup=group)
+        self.assertEqual(self.owning(), ('watch@lsws.service', group, True))
+
+    def test_a_service_with_other_commands_around_the_watchdog_is_refused_by_name(self):
+        for hook in ('ExecStartPre', 'ExecStartPost', 'ExecCondition', 'ExecStop', 'ExecStopPost'):
+            with self.subTest(hook):
+                self.shown[hook] = '{ path=/usr/local/bin/watchdog ; argv[]=/usr/local/bin/watchdog kill ; }'
+                with self.assertRaisesRegex(RuntimeError, r'PID 400\) runs inside the systemd service '
+                                            r'cp-watchdog\.service, which runs further commands when it starts or '
+                                            r'stops \(%s\).*systemctl stop cp-watchdog\.service.*OLS was not changed'
+                                            % hook):
+                    self.owning()
+                self.shown[hook] = ''
+
+    def test_a_job_that_cron_started_is_handed_over_like_one_started_by_hand(self):
+        group = '/system.slice/crond.service'
+        (self.proc / '400/cgroup').write_text('0::%s\n' % group)
+        self.process(77, group)  # crond itself
+        self.shown.update(Id='crond.service', ControlGroup=group, MainPID='77')
+        self.assertEqual(self.owning(), ('crond.service', group, False))
+
+    def test_a_finished_start_up_job_that_stays_active_is_handed_over_that_way_too(self):
+        self.shown.update(SubState='exited', MainPID='0', RemainAfterExit='yes')
+        self.assertEqual(self.owning(), ('cp-watchdog.service', self.GROUP, False))
+
+    def test_a_service_that_would_end_or_restart_with_the_watchdog_is_refused(self):
+        cases = {'no main process': {'MainPID': '0'},
+                 'a main process that is gone': {'MainPID': '78'},
+                 'finished without RemainAfterExit': {'SubState': 'exited', 'MainPID': '0'},
+                 'restarting': {'ActiveState': 'activating', 'SubState': 'auto-restart'},
+                 'another control group': {'ControlGroup': '/system.slice/other.service'},
+                 'another unit under that name': {'Id': 'alias.service'},
+                 'not loaded': {'LoadState': 'not-found'}}
+        for name, change in cases.items():
+            with self.subTest(name):
+                self.setUp()
+                self.shown.update(change)
+                with self.assertRaisesRegex(RuntimeError, 'inside the systemd service cp-watchdog.service, which'):
+                    self.owning()
+        self.setUp()
+        self.shown = None  # systemctl show fails
+        with self.assertRaisesRegex(RuntimeError, 'does not report as loaded and active'):
+            self.owning()
+
+    def test_outside_the_system_services_nothing_is_asked_and_the_place_is_named(self):
+        for group in ('/user.slice/user-0.slice/user@0.service/app.slice/watch.service',
+                      '/system.slice/cp-watchdog.service/sub', '/machine.slice/box.service',
+                      '/system.slice/docker.service/x.scope/y.service', '/system.slice'):
+            with self.subTest(group):
+                (self.proc / '400/cgroup').write_text('0::%s\n' % group)
+                with self.assertRaisesRegex(RuntimeError, r'runs in the control group %s, where this upgrade cannot '
+                                            r'hand it over safely\. End that watchdog \(kill 400\), run the upgrade '
+                                            r'again' % re.escape(group)):
+                    self.owning()
+        self.assertEqual(self.commands, [])
+
+    def test_the_wait_is_measured_from_a_process_start_time_on_every_supported_python(self):
+        # Python 3.6 (the panel's on AlmaLinux 8) has no name for the clock of process start times.
+        own = Path('/proc/self/stat').read_text().rsplit(')', 1)[1].split()[19]
+        left = self.module.wait_left(own)
+        self.assertLessEqual(left, 60)
+        self.assertGreater(left, 60 - 3600)   # this test process is younger than an hour
+
+    def test_the_service_must_hold_nothing_but_the_monitor_and_its_wait(self):
+        sleep = self.process(401, self.GROUP)
+        self.process(50, '/system.slice/sshd.service')
+        self.module.alone_in_service(self.record, (sleep, '901'), self.GROUP, self.proc)
+        self.process(402, self.GROUP)
+        with self.assertRaisesRegex(RuntimeError, r'also runs other processes \(PID 402\).*'
+                                                  r'systemctl stop cp-watchdog\.service'):
+            self.module.alone_in_service(self.record, (sleep, '901'), self.GROUP, self.proc)
+
+
+class WatchdogServiceRetirementTests(unittest.TestCase):
+    """retire_in_service(): the order of its steps and each of its refusals."""
+    GROUP = '/system.slice/cp-watchdog.service'
+
+    def setUp(self):
+        import plogical.olsWatchdog as module
+        self.module = module
+        self.record = (400, '900', 'legacy', 1, ['lsws'])
+        self.events = []
+        self.left = [40.0]            # seconds of the old monitor's wait that are left
+        self.busy = 0                 # later looks during which it is running its check
+        self.looks = 0
+        self.exits = True
+        self.started = 0
+        self.successor = [(500, '950', 'cooperative', 1, ['lsws', '--ols-lock-v1'])]
+        self.main = ['ActiveState=active', 'MainPID=500']
+        self.named = ['ActiveState=active', 'MainPID=400']   # what systemd names before the old one is retired
+        self.kill = {'--kill-who=main': 0}
+        self.clock = [0.0]
+
+        def idle(record, proc, group=None):
+            self.assertEqual((record, group), (self.record, self.GROUP))
+            self.looks += 1
+            if self.looks > 1 and self.busy:   # the first look finds it waiting
+                self.busy -= 1
+                raise RuntimeError(module.REFUSAL)
+            return Path('/proc/401'), '901'
+
+        def sleep(seconds):
+            self.clock[0] += seconds
+            self.left[0] -= seconds
+            if self.left[0] <= 0 and not self.busy and not self.events:
+                self.left[0] = 60.0   # the next wait has begun
+
+        def systemctl(command, **kwargs):
+            if command[1] == 'start':
+                self.events.append('start ' + command[2])
+                return SimpleNamespace(returncode=self.started)
+            self.assertEqual((command[:2], command[3:]),
+                             (['systemctl', 'kill'], ['--signal=SIGTERM', 'cp-watchdog.service']))
+            code = self.kill.get(command[2], 1)
+            if not code:
+                self.events.append('TERM')
+            return SimpleNamespace(returncode=code)
+
+        def main(unit):
+            self.assertEqual(unit, 'cp-watchdog.service')
+            return self.main if 'TERM' in self.events else self.named
+
+        def monitors(root, proc):
+            self.clock[0] += 1
+            if isinstance(self.successor, Exception):
+                raise self.successor
+            return self.successor
+
+        for patcher in (patch.object(module, 'idle_legacy', side_effect=idle),
+                        patch.object(module, 'wait_left', side_effect=lambda started: self.left[0]),
+                        patch.object(module.time, 'sleep', side_effect=sleep),
+                        patch.object(module.time, 'monotonic', side_effect=lambda: self.clock[0]),
+                        patch.object(module, 'ended', side_effect=lambda record, proc: self.exits),
+                        patch.object(module, 'service_main', side_effect=main),
+                        patch.object(module.subprocess, 'run', side_effect=systemctl),
+                        patch.object(module, 'check_watchdog', side_effect=monitors),
+                        patch.object(module, 'control_group', side_effect=lambda entry: self.GROUP)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def retire(self):
+        return self.module.retire_in_service('/usr/local/lsws', '/proc', self.record, 'cp-watchdog.service',
+                                             self.GROUP)
+
+    def test_the_old_monitor_is_ended_and_systemd_starts_its_successor(self):
+        self.retire()
+        self.assertEqual(self.events, ['TERM', 'start cp-watchdog.service'])
+
+    def test_a_monitor_about_to_run_its_check_is_retired_in_its_next_wait(self):
+        self.left[0] = 4.0
+        self.busy = 3   # the check, between the two waits
+        self.retire()
+        self.assertEqual(self.events, ['TERM', 'start cp-watchdog.service'])
+        self.assertGreaterEqual(self.clock[0], 4)
+
+    def test_a_monitor_that_never_returns_to_its_wait_is_left_alone(self):
+        self.left[0] = 4.0
+        self.busy = 10 ** 6
+        with self.assertRaisesRegex(RuntimeError, 'did not return to its wait; OLS was not changed'):
+            self.retire()
+        self.assertEqual(self.events, [])
+
+    def test_a_monitor_that_does_not_end_refuses_before_anything_is_started(self):
+        self.exits = False
+        with self.assertRaisesRegex(RuntimeError, 'did not retire; OLS was not changed'):
+            self.retire()
+        self.assertEqual(self.events, ['TERM'])
+
+    def test_systemd_sends_the_signal_under_either_name_of_its_option(self):
+        self.kill = {'--kill-whom=main': 0}   # a systemd that no longer knows --kill-who
+        self.retire()
+        self.assertEqual(self.events, ['TERM', 'start cp-watchdog.service'])
+        self.setUp()
+        self.kill = {}
+        with self.assertRaisesRegex(RuntimeError, 'did not retire; OLS was not changed'):
+            self.retire()
+        self.assertEqual(self.events, [])
+
+    def test_a_service_whose_main_process_changed_meanwhile_is_not_signalled(self):
+        for named in (['ActiveState=active', 'MainPID=444'], ['ActiveState=activating', 'MainPID=400'], []):
+            with self.subTest(named):
+                self.setUp()
+                self.named = named
+                with self.assertRaisesRegex(RuntimeError, r'cp-watchdog\.service changed while it was being handed '
+                                                          r'over; OLS was not changed'):
+                    self.retire()
+                self.assertEqual(self.events, [])
+
+    def test_a_wait_that_could_have_ended_before_the_monitor_did_is_no_proof(self):
+        def late(record, proc):
+            self.left[0] = 1.0
+            return True
+        with patch.object(self.module, 'ended', side_effect=late), \
+                self.assertRaisesRegex(RuntimeError, 'Could not prove the old monitor remained idle'):
+            self.retire()
+        self.assertEqual(self.events, ['TERM'])
+
+    def test_a_service_that_does_not_come_back_says_how_to_start_it(self):
+        for name in ('the start fails', 'nothing runs', 'the old script runs', 'another process is its main',
+                     'two monitors'):
+            with self.subTest(name):
+                self.setUp()
+                if name == 'the start fails':
+                    self.started = 1
+                elif name == 'nothing runs':
+                    self.successor = []
+                elif name == 'the old script runs':
+                    self.successor = RuntimeError(self.module.REFUSAL)
+                elif name == 'another process is its main':
+                    self.main = ['ActiveState=active', 'MainPID=501']
+                else:
+                    self.successor = self.successor + [(600, '960', 'cooperative', 1, ['lsws', '--ols-lock-v1'])]
+                with self.assertRaisesRegex(RuntimeError, r'cp-watchdog\.service did not come back with the new '
+                                            r'watchdog script.*systemctl start cp-watchdog\.service.*'
+                                            r'OLS was not changed'):
+                    self.retire()
+                self.assertEqual(self.events, ['TERM', 'start cp-watchdog.service'])
+
+    def test_the_successor_is_waited_for_while_its_shell_is_still_starting(self):
+        ready = self.successor
+        looks = []
+
+        def monitors(root, proc):
+            looks.append(1)
+            self.clock[0] += 1
+            if len(looks) < 3:
+                raise RuntimeError(self.module.REFUSAL)  # the new shell has not re-executed itself yet
+            return ready
+        with patch.object(self.module, 'check_watchdog', side_effect=monitors):
+            self.retire()
+        self.assertEqual(len(looks), 3)
 
 
 class WatchdogTransactionTests(unittest.TestCase):
