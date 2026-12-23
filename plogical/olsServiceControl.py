@@ -252,7 +252,8 @@ def verify_installed(records):
             raise RuntimeError('Installed OLS release file failed verification: ' + str(path))
 
 
-def process_owner(cgroup):
+def process_service(cgroup):
+    """The systemd service whose control group holds a process, or None outside every service."""
     owners = set()
     for line in cgroup.splitlines():
         fields = line.split(':', 2)
@@ -267,9 +268,26 @@ def process_owner(cgroup):
         owners.add(units[-1] if units else None)
     if len(owners) != 1:
         raise RuntimeError('Missing or conflicting OLS service ownership evidence')
-    owner = owners.pop()
+    return owners.pop()
+
+
+def process_owner(cgroup, passing=()):
+    """The vendor unit whose control group holds the process, or None for a process no service manages.
+
+    `passing` names the transient services that were found to hold OpenLiteSpeed
+    without managing it (see OLSService.passing_service): a process inside one
+    is outside every service that manages it, like one in a login session.
+    """
+    owner = process_service(cgroup)
+    if owner in passing:
+        return None
     if owner is not None and owner not in VENDOR_UNITS:
-        raise RuntimeError('An unrecognized systemd service owns the OLS master: ' + owner)
+        raise RuntimeError(
+            'An unrecognized systemd service owns the OLS master: %s. OpenLiteSpeed was started inside that service '
+            'and not by its own (lsws), so this upgrade does not stop or start it. Stop OpenLiteSpeed '
+            '(systemctl stop lsws; /usr/local/lsws/bin/lswsctrl stop), wait until "pgrep litespeed" finds '
+            'nothing, start it with "systemctl start lsws", check that the websites load, and run the upgrade again'
+            % owner)
     return owner
 
 
@@ -361,6 +379,7 @@ class OLSService:
         self.kill = os.kill
         self._generation_seen = {}  # (pid, start ticks) -> first seen, monotonic
         self._generation_signalled = set()  # (pid, start ticks) already sent SIGKILL
+        self._passing = set()  # transient services found to hold OpenLiteSpeed without managing it
 
     # How long every process of an earlier generation must have been seen draining before the upgrade ends it.
     PREVIOUS_GENERATION_WAIT = 60
@@ -388,7 +407,7 @@ class OLSService:
         try:
             master_cmdline = (self.proc / str(master) / 'cmdline').read_bytes()
             master_cgroup = (self.proc / str(master) / 'cgroup').read_text()
-            process_owner(master_cgroup)  # a vendor unit or no service; any other service raises
+            process_owner(master_cgroup, self._passing)  # a vendor unit or no service; any other service raises
             if not master_cmdline:
                 return None
         except (FileNotFoundError, ProcessLookupError, RuntimeError):
@@ -743,6 +762,56 @@ class OLSService:
         if claims != ({owner} if owner else set()):
             raise RuntimeError('OLS systemd unit and process control group disagree')
 
+    def passing_service(self, unit):
+        """Whether this service holds OpenLiteSpeed without managing it: a transient unit that never restarts.
+
+        `systemd-run` (and tools that run their commands through it) puts a command
+        into a transient service, run-<id>.service unless it is given a name. A full
+        start of OpenLiteSpeed from such a command (`lswsctrl start`, or `lswsctrl
+        restart` while it is not running) leaves the main process in that service's
+        control group when the service outlives the command (--remain-after-exit,
+        KillMode=process, or a shell that stays), and every graceful restart after it
+        forks the next main from there, also the one `systemctl restart lsws` and
+        `systemctl stop lsws; systemctl start lsws` end in (see OLSStartedDuringStop;
+        observed on Ubuntu 24.04, systemd 255, and AlmaLinux 9, 23 Dec 2026). A
+        transient unit has no unit file: it is not installed, does not exist after a
+        reboot, and with Restart=no systemd never runs its command again. Without a
+        stop command of its own it also does nothing when OpenLiteSpeed ends. So it
+        cannot start, stop or restart OpenLiteSpeed during the upgrade, which is what
+        a service that owns the main process could do: it is where a command was
+        run, as a login session is. A unit that is changing state is not judged.
+
+        An installed unit that is not the vendor's is still refused: it may be a
+        manager of OpenLiteSpeed (Restart=, a supervisor as its main process) that
+        this class knows nothing about.
+        """
+        if not Path('/run/systemd/system').is_dir():
+            return False
+        result = run(['systemctl', 'show', unit,
+                      '--property=Id,LoadState,ActiveState,Transient,Restart,ExecStop,ExecStopPost'])
+        values = dict(line.split('=', 1) for line in result.stdout.splitlines() if '=' in line)
+        return (not result.returncode and values.get('Id') == unit and values.get('LoadState') == 'loaded'
+                and values.get('ActiveState') in ('active', 'inactive', 'failed') and values.get('Transient') == 'yes'
+                and values.get('Restart') == 'no' and not values.get('ExecStop') and not values.get('ExecStopPost'))
+
+    def _note_passing_service(self, master):
+        """Remember the service that holds the master when it does not manage it (see passing_service).
+
+        The ownership checks that follow then treat the master, its workers and its
+        earlier generations there as outside every service: the vendor unit that
+        names the master manages it from outside (see supervising_unit), and without
+        one it is a manual instance.
+        """
+        try:
+            unit = process_service((self.proc / str(master) / 'cgroup').read_text())
+        except (FileNotFoundError, ProcessLookupError, RuntimeError):
+            return  # the ownership check itself reports it
+        if unit is None or unit in VENDOR_UNITS or unit in self._passing or not self.passing_service(unit):
+            return
+        self._passing.add(unit)
+        print('OpenLiteSpeed (main PID %d) runs inside the transient service %s, which does not manage it; '
+              'the upgrade treats it as started from a command line' % (master, unit), flush=True)
+
     def supervising_unit(self, master, earlier=()):
         """The one vendor unit that is active with exactly this master as its MainPID, else None.
 
@@ -780,7 +849,7 @@ class OLSService:
         it, or None for a master that unit supervises from outside (see supervising_unit)."""
         if not self._draining_cgroup:
             return self.draining[2]
-        return process_owner(self._draining_cgroup)
+        return process_owner(self._draining_cgroup, self._passing)
 
     def systemd(self, pid):
         if self.unit is None:
@@ -852,7 +921,7 @@ class OLSService:
             try:
                 cgroup = (self.proc / str(pid) / 'cgroup').read_text()
                 if known:
-                    if process_owner(cgroup) != self._draining_group():
+                    if process_owner(cgroup, self._passing) != self._draining_group():
                         return None
                     continue
                 if not self._earlier_than_draining(pid, processes, cgroup):
@@ -1045,6 +1114,7 @@ class OLSService:
             raise RuntimeError('OLS status PID does not identify the installed master '
                                '(reported=%s, live=%s, stopping=%s)' %
                                (master, sorted(processes), self.draining is not None))
+        self._note_passing_service(master)
         strays = []
         for pid in processes:
             seen, current = set(), pid
@@ -1063,7 +1133,7 @@ class OLSService:
             previous = OLSPreviousGeneration(generation)
             roots = sorted(pid for pid in generation if processes[pid][0] == 1)
         try:
-            owner = process_owner((self.proc / str(master) / 'cgroup').read_text())
+            owner = process_owner((self.proc / str(master) / 'cgroup').read_text(), self._passing)
         except (FileNotFoundError, ProcessLookupError):
             if (self.draining is not None and (master, processes[master][1]) == self.draining[:2]
                     and self.draining_leftovers(processes) is not None):
@@ -1241,7 +1311,7 @@ class OLSService:
         group (see supervising_unit)."""
         try:
             return (bool(state) and state[2] is not None
-                    and process_owner((self.proc / str(state[0]) / 'cgroup').read_text()) is None)
+                    and process_owner((self.proc / str(state[0]) / 'cgroup').read_text(), self._passing) is None)
         except (FileNotFoundError, ProcessLookupError):
             return False
 
