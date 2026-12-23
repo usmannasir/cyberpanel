@@ -18,11 +18,12 @@ from plogical.imunify_integration import (
     IMUNIFY_AV_UI,
     build_deploy_commands,
     build_imunify360_integration_conf,
-    build_imunifyav_integration_conf,
     chmod_imunify_execute_files,
     ensure_clscripts_executable,
     ensure_install_status_file,
+    installed_imunify_product,
     run_deploy_commands,
+    write_imunifyav_integration_conf,
     write_integration_conf,
 )
 
@@ -215,12 +216,21 @@ class CageFS:
                     ServerStatusUtil.lswsInstallStatusPath,
                     "Starting ImunifyAV Installation..\n", 1)
 
+                # The ImunifyAV installer first removes every Imunify package it finds.
+                installed = installed_imunify_product()
+                if installed == '360':
+                    raise RuntimeError('Imunify360 is installed on this server and already includes ImunifyAV. '
+                                       'ImunifyAV was not installed over it.')
+                if installed == 'unknown':
+                    raise RuntimeError('The package manager did not say whether Imunify360 is installed. '
+                                       'ImunifyAV was not installed.')
+
                 os.makedirs('/etc/sysconfig/imunify360/generic', exist_ok=True)
                 with open('/etc/sysconfig/imunify360/generic/modsec.conf', 'a'):
                     pass
                 os.makedirs(IMUNIFY_AV_UI, exist_ok=True)
 
-                write_integration_conf(build_imunifyav_integration_conf())
+                write_imunifyav_integration_conf()
                 ensure_clscripts_executable()
 
                 commands = build_deploy_commands('av')
