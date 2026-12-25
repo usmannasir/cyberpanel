@@ -1538,3 +1538,8 @@ html.cp-evergreen #main-content :is(.page-title, .page-header h1, .title-hero, .
     font-weight: 700;
     letter-spacing: -.6px;
 }
+/* Titles that older pages mark up on their own (a plain h1, or h2 in #page-title): the face only, their weight stays. */
+html.cp-evergreen #main-content h1,
+html.cp-evergreen #main-content #page-title h2 {
+    font-family: "Manrope", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
