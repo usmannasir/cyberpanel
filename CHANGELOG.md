@@ -464,6 +464,13 @@ changing anything and leave one copy of each Python package in the panel.
   names the service and says what to do. The websites are not away for
   longer than in any other upgrade.
 
+### Changed later in build 22 (2026-12-25)
+- Appearance: the panel's default color scheme is now Ocean Blue, to match
+  the new look of cyberpanel.net. Evergreen, the previous default, is still
+  there: choose it with the palette button in the top bar ("Color scheme").
+  A scheme you picked yourself is kept. The logo and the browser tab icon
+  are now navy and blue, and page titles use the Manrope typeface.
+
 ## v3.0.21 (build 21) — 2026-11-25
 
 Upgrades from releases older than 3.0.8 no longer stop at the mail check, and
