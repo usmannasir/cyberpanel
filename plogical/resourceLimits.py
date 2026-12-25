@@ -5,6 +5,7 @@ Handles resource limits using OpenLiteSpeed native cgroups v2 integration
 """
 
 import os
+import pwd
 import subprocess
 import logging as log
 import time
@@ -30,6 +31,12 @@ class ResourceLimitsManager:
     LSCGCTL_PATH = "/usr/local/lsws/lsns/bin/lscgctl"
     LSSETUP_PATH = "/usr/local/lsws/lsns/bin/lssetup"
     OLS_CONF_PATH = "/usr/local/lsws/conf/httpd_config.conf"
+
+    # Swap an account may use on top of its memory limit. Without a swap limit the
+    # kernel moves an account that passes its memory limit to swap instead of ending
+    # its largest process. That swap traffic is held back by the account's own I/O
+    # limit, so its processes stall for minutes and the whole server slows down.
+    SWAP_LIMIT = "0"
 
     def __init__(self):
         """Initialize the resource limits manager"""
@@ -356,6 +363,48 @@ class ResourceLimitsManager:
             logging.writeToFile(f"Error enabling OLS cgroups: {str(e)}")
             return False
 
+    def _set_swap_limit(self, username, value):
+        """
+        Set the swap limit of a Linux user's systemd slice (lscgctl has no option for it)
+
+        Args:
+            username (str): Linux username
+            value (str): "0", a size such as "256M", or "infinity" for no limit
+
+        Returns:
+            bool: True if successful, False otherwise
+        """
+        try:
+            uid = pwd.getpwnam(username).pw_uid
+        except KeyError:
+            logging.writeToFile(f"Cannot set swap limit: Linux user {username} does not exist")
+            return False
+
+        try:
+            # The same systemd user slice that lscgctl writes the other limits to.
+            cmd = ['systemctl', 'set-property', f'user-{uid}.slice', f'MemorySwapMax={value}']
+
+            result = subprocess.run(
+                cmd,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                universal_newlines=True,
+                timeout=10
+            )
+
+            if result.returncode == 0:
+                return True
+
+            error_msg = result.stderr if result.stderr else result.stdout
+            logging.writeToFile(f"Failed to set swap limit for {username}: {error_msg}")
+            return False
+
+        except subprocess.TimeoutExpired:
+            logging.writeToFile(f"Timeout setting swap limit for {username}")
+            return False
+        except Exception as e:
+            logging.writeToFile(f"Error setting swap limit for {username}: {str(e)}")
+            return False
+
     def set_user_limits(self, username, package):
         """
         Set resource limits for a Linux user using OpenLiteSpeed lscgctl
@@ -416,6 +465,11 @@ class ResourceLimitsManager:
             )
 
             if result.returncode == 0:
+                # A memory limit without a swap limit lets the account stall the server.
+                if not self._set_swap_limit(username, self.SWAP_LIMIT):
+                    logging.writeToFile(f"Resource limits set for {username}, but its swap limit could not be set")
+                    return False
+
                 logging.writeToFile(f"Successfully set resource limits for {username}")
                 return True
             else:
@@ -445,6 +499,9 @@ class ResourceLimitsManager:
             return False
 
         try:
+            # lscgctl does not know the swap limit, so lift it here (best effort).
+            self._set_swap_limit(username, 'infinity')
+
             # Reset this user's limits while its Unix account still exists.
             cmd = [self.LSCGCTL_PATH, 'reset-user', username]
 

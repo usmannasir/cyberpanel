@@ -6503,6 +6503,13 @@ pm.max_spare_servers = 3
         Upgrade.installLSCPD(branch)
         Upgrade.FixCurrentQuoatasSystem()
 
+        # Accounts created before the panel set a swap limit keep a memory limit
+        # without one (see the helper). Never stops the upgrade.
+        try:
+            Upgrade.applyAccountSwapLimits()
+        except Exception as error:
+            Upgrade.warn('Account swap limits were not applied: ' + str(error))
+
         # A website's virtual host or PHP-FPM pool that names a system account
         # which does not exist keeps Apache, or that PHP-FPM version, from
         # starting for every website on the Apache backend (see the helper).
@@ -7222,6 +7229,58 @@ pm.max_spare_servers = 3
 
         else:
             print("Quotas can not be enabled continue to use chhtr.")
+
+    @staticmethod
+    def applyAccountSwapLimits(base='/etc/systemd/system.control'):
+        """Give every account that has a memory limit a swap limit of zero.
+
+        The panel sets an account's memory limit through lscgctl, which has no
+        option for swap. An account that passed its memory limit was then moved
+        to swap instead of having its largest process ended, and that swap
+        traffic was held back by the account's own I/O limit: its processes
+        stalled for minutes and the whole server slowed down. An account whose
+        swap limit is already set, by hand or by the panel, is left alone.
+        Returns the number of accounts changed.
+        """
+        try:
+            names = sorted(os.listdir(base))
+        except OSError:
+            return 0
+
+        changed = 0
+        for name in names:
+            found = re.match(r'^user-(\d+)\.slice\.d$', name)
+            if not found:
+                continue
+            folder = os.path.join(base, name)
+            if os.path.exists(os.path.join(folder, '50-MemorySwapMax.conf')):
+                continue
+            try:
+                with open(os.path.join(folder, '50-MemoryMax.conf')) as handle:
+                    limits = re.findall(r'^MemoryMax=(\S+)[ \t]*$', handle.read(), re.M)
+            except (OSError, UnicodeDecodeError):
+                continue
+            if not limits or limits[-1] == 'infinity':
+                continue
+
+            unit = 'user-%s.slice' % found.group(1)
+            try:
+                result = subprocess.run(
+                    ['systemctl', 'set-property', unit, 'MemorySwapMax=0'],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    universal_newlines=True, timeout=20)
+            except (OSError, subprocess.SubprocessError) as error:
+                Upgrade.warn('Swap limit was not set for %s: %s' % (unit, error))
+                continue
+            if result.returncode == 0:
+                changed += 1
+            else:
+                Upgrade.warn('Swap limit was not set for %s: %s'
+                             % (unit, (result.stderr or result.stdout or '').strip()))
+
+        if changed:
+            print('Swap limit set for %d account(s) that have a memory limit.' % changed)
+        return changed
 
     @staticmethod
     def installDNS_CyberPanelACMEFile():
