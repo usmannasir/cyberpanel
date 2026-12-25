@@ -589,3 +589,10 @@ html.cp-evergreen.cp-fileeditor body > .row > .col-sm-12 { padding: 0; }
 @media (prefers-reduced-motion: reduce) {
     html.cp-evergreen:is(.cp-auth, .cp-filemanager, .cp-fileeditor) :is(.btn, .nav-link, .card, .logo-icon, .wm-login-btn) { transition: none; }
 }
+
+/* Sign-in headings use the website's display face. */
+html.cp-evergreen.cp-auth :is(.col-login-left h2, #loginForm h1, .wm-login-logo h2) {
+    font-family: "Manrope", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-weight: 700;
+    letter-spacing: -.02em;
+}

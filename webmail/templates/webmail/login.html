@@ -5,7 +5,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="icon" type="image/svg+xml" href="{% static 'baseTemplate/brand/favicon.svg' %}">
+    <link rel="icon" type="image/svg+xml" href="{% static 'baseTemplate/brand/favicon.svg' %}?v=20261225-1">
     <title>{% trans "Webmail Login - CyberPanel" %}</title>
     <link rel="stylesheet" type="text/css" href="{% static 'baseTemplate/assets/bootstrap/css/bootstrap.min.css' %}">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -107,16 +107,16 @@
             font-size: 14px;
         }
     </style>
-    <link rel="stylesheet" href="{% static 'baseTemplate/css/cyberpanel-evergreen.css' %}?v=20260924-1">
-    <link rel="stylesheet" href="{% static 'baseTemplate/css/cyberpanel-evergreen-standalone.css' %}?v=20260924-1">
-    <link rel="stylesheet" href="{% static 'baseTemplate/css/cyberpanel-schemes.css' %}?v=20261003-1">
-    <script src="{% static 'baseTemplate/js/cyberpanel-schemes.js' %}?v=20261003-1"></script>
+    <link rel="stylesheet" href="{% static 'baseTemplate/css/cyberpanel-evergreen.css' %}?v=20261225-1">
+    <link rel="stylesheet" href="{% static 'baseTemplate/css/cyberpanel-evergreen-standalone.css' %}?v=20261225-1">
+    <link rel="stylesheet" href="{% static 'baseTemplate/css/cyberpanel-schemes.css' %}?v=20261225-1">
+    <script src="{% static 'baseTemplate/js/cyberpanel-schemes.js' %}?v=20261225-1"></script>
 </head>
 <body>
     <div class="wm-login-card" ng-controller="webmailLoginCtrl">
         <div class="wm-login-logo">
-            <img class="cp-brand-wordmark cp-brand-light" src="{% static 'baseTemplate/brand/cyberpanel-logo.svg' %}" alt="CyberPanel" width="190" height="36">
-            <img class="cp-brand-wordmark cp-brand-dark" src="{% static 'baseTemplate/brand/cyberpanel-logo-reverse.svg' %}" alt="CyberPanel" width="190" height="36">
+            <img class="cp-brand-wordmark cp-brand-light" src="{% static 'baseTemplate/brand/cyberpanel-logo.svg' %}?v=20261225-1" alt="CyberPanel" width="190" height="36">
+            <img class="cp-brand-wordmark cp-brand-dark" src="{% static 'baseTemplate/brand/cyberpanel-logo-reverse.svg' %}?v=20261225-1" alt="CyberPanel" width="190" height="36">
             <h2>{% trans "Welcome to webmail" %}</h2>
             <p>{% trans "Sign in to access your email" %}</p>
         </div>

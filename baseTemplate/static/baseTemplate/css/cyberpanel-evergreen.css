@@ -14,6 +14,13 @@
     font-weight: 100 900;
     font-display: swap;
 }
+@font-face {
+    font-family: "Manrope";
+    src: url("../brand/Manrope-var.woff2") format("woff2");
+    font-style: normal;
+    font-weight: 200 800;
+    font-display: swap;
+}
 
 html.cp-evergreen:root {
     font-size: 16px;
@@ -423,6 +430,12 @@ html.cp-evergreen #main-content :is(.page-title, .page-header h1, .title-hero) {
     text-transform: none;
     justify-content: flex-start;
     gap: 13px;
+}
+/* Page titles use the website's display face. */
+html.cp-evergreen #main-content :is(.page-title, .page-header h1, .title-hero) {
+    font-family: "Manrope", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-weight: 700;
+    letter-spacing: -.6px;
 }
 html.cp-evergreen #main-content :is(.page-subtitle, .page-header p) {
     max-width: 760px;
