@@ -3,7 +3,7 @@
     'use strict';
     var schemes = ['evergreen', 'ocean', 'cloud', 'violet', 'slate', 'bright', 'apple'];
     var root = document.documentElement;
-    var selected = 'evergreen';
+    var selected = 'ocean';
     try {
         var saved = localStorage.getItem('cyberPanelColorScheme');
         if (schemes.indexOf(saved) !== -1) selected = saved;
@@ -34,7 +34,7 @@
         document.addEventListener('click', function (event) { if (!panel.contains(event.target) && !trigger.contains(event.target)) close(); });
         document.addEventListener('keydown', function (event) { if (event.key === 'Escape' && !panel.hidden) { close(); trigger.focus(); } });
         window.addEventListener('storage', function (event) {
-            if (event.key === 'cyberPanelColorScheme') { selected = schemes.indexOf(event.newValue) !== -1 ? event.newValue : 'evergreen'; root.setAttribute('data-color-scheme', selected); sync(); }
+            if (event.key === 'cyberPanelColorScheme') { selected = schemes.indexOf(event.newValue) !== -1 ? event.newValue : 'ocean'; root.setAttribute('data-color-scheme', selected); sync(); }
         });
         sync();
     });

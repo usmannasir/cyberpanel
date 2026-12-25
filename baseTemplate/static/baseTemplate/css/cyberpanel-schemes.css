@@ -1,4 +1,5 @@
-/* Color presets extend the shared tokens; semantic status colors are preserved. */
+/* Color presets extend the shared tokens; semantic status colors are preserved.
+   Ocean Blue is the default scheme (cyberpanel-schemes.js); Evergreen is the base it extends. */
 html.cp-evergreen[data-color-scheme="ocean"]:not([data-theme="dark"]) {
     --bg-primary: hsl(218 35% 97%);
     --cp-cream: hsl(218 35% 97%);
@@ -12,9 +13,9 @@ html.cp-evergreen[data-color-scheme="ocean"]:not([data-theme="dark"]) {
     --bg-code: hsl(218 30% 94%);
     --bg-hover: hsl(218 35% 91%);
     --text-primary: hsl(218 30% 20%);
-    --text-heading: hsl(218 35% 12%);
-    --text-dark: hsl(218 35% 12%);
-    --cp-ink: hsl(218 35% 12%);
+    --text-heading: #0a1838;
+    --text-dark: #0a1838;
+    --cp-ink: #0a1838;
     --text-secondary: hsl(218 20% 35%);
     --table-head-text: hsl(218 20% 35%);
     --text-muted: hsl(218 17% 40%);
@@ -22,11 +23,11 @@ html.cp-evergreen[data-color-scheme="ocean"]:not([data-theme="dark"]) {
     --border-soft: hsl(218 25% 84%);
     --border-light: hsl(218 25% 84%);
     --cp-border-strong: hsl(218 20% 67%);
-    --accent-color: #0055cc;
-    --primary-color: #0055cc;
-    --purple-color: #0055cc;
-    --purple-text: #0055cc;
-    --focus-ring: #0055cc;
+    --accent-color: #0a45c4;
+    --primary-color: #0a45c4;
+    --purple-color: #0a45c4;
+    --purple-text: #0a45c4;
+    --focus-ring: #0a45c4;
     --accent-hover: hsl(218 65% 28%);
     --primary-hover: hsl(218 65% 28%);
     --accent-bg: hsl(218 65% 93%);
@@ -40,7 +41,7 @@ html.cp-evergreen[data-color-scheme="ocean"]:not([data-theme="dark"]) {
     --ai-banner-bg: hsl(218 65% 93%);
     --cp-selection-text: hsl(218 65% 28%);
     --text-on-accent: #ffffff;
-    --cp-action: #0055cc;
+    --cp-action: #0a45c4;
     --cp-action-hover: hsl(218 65% 28%);
     --cp-action-text: #ffffff;
     --skeleton-base: hsl(218 20% 88%);
