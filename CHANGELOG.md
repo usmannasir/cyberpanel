@@ -471,6 +471,47 @@ changing anything and leave one copy of each Python package in the panel.
   A scheme you picked yourself is kept. The logo and the browser tab icon
   are now navy and blue, and page titles use the Manrope typeface.
 
+### Fixed later in build 22 (2026-12-25)
+- Resource limits: the memory, CPU, process and disk limits of a package
+  with "Enforce limits" did not hold websites back on OpenLiteSpeed. On
+  servers set up by earlier releases the panel saved each account's limits
+  and the log said "cgroups already enabled", but the web server went on
+  starting every website's PHP outside its account, so nothing was limited.
+  On servers installed with recent releases the limits were not saved at
+  all: the log said "cgroups not available, skipping resource limits" and
+  asked for a manual command that could not work. The panel now sets the
+  web server up correctly the first time a website is created with such a
+  package. It restarts the web server and PHP once when it does; from then
+  on every website's PHP runs inside its own account. Websites whose limits
+  were saved earlier are held to them from that moment. Websites that were
+  created while the limits could not be saved still have none. Setting the
+  web server up does not put websites in separate file-system namespaces; a
+  server where that is switched on keeps it.
+- Resource limits: on LiteSpeed Enterprise the panel read the settings file
+  of OpenLiteSpeed and skipped the limits with "CGIRLimit section not found
+  in OLS config". It now reads LiteSpeed Enterprise's own settings, and
+  where LiteSpeed Containers are switched on there, a website created with
+  an "Enforce limits" package gets its limits. The panel does not change
+  LiteSpeed Enterprise's settings.
+- Resource limits: an account with a memory limit now also gets a swap
+  limit of zero. Without it, an account that passed its memory limit was
+  moved to swap instead of having its largest process ended. That swap
+  traffic was held back by the account's own disk limit: its processes
+  hung for minutes, could not be stopped, and the whole server slowed down.
+  New websites get the swap limit with their other limits, and the update
+  sets it for every account that already has a memory limit. An account
+  whose swap limit you set yourself is left as it is.
+- Resource limits: on kernels older than 5 (AlmaLinux 8, Rocky Linux 8 and
+  CloudLinux 8) with an ext3 or ext4 file system, a website that reached
+  its disk write limit held up every other program on the server that
+  saves files safely, such as the database and mail delivery: a save that
+  takes 0.01 seconds took 5 to 18 seconds. On these servers the panel no
+  longer sets a write limit, and the update removes the write limits that
+  accounts already have. Read limits stay. Servers with a newer kernel, or
+  with XFS, keep their write limits; there a write limit costs other
+  programs a few tenths of a second at most and protects them from a
+  website that writes without pause.
+
 ## v3.0.21 (build 21) — 2026-11-25
 
 Upgrades from releases older than 3.0.8 no longer stop at the mail check, and
