@@ -395,7 +395,7 @@ class UpgradeWriteLimitTests(unittest.TestCase):
         self.assertEqual(1, self.lift())
         self.assertEqual([['systemctl', 'set-property', 'user-5001.slice',
                            'IOWriteBandwidthMax=/dev/nvme0n1 infinity', 'IOWriteIOPSMax=/dev/nvme0n1 infinity']],
-                         [call.args[0] for call in self.run.call_args_list])
+                         [call[0][0] for call in self.run.call_args_list])
 
     def test_newer_kernel_is_left_alone(self):
         self.account(5001, IOWriteBandwidthMax='IOWriteBandwidthMax=/dev/vda 52428800\n')
