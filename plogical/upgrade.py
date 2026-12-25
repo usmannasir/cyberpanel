@@ -6510,6 +6510,13 @@ pm.max_spare_servers = 3
         except Exception as error:
             Upgrade.warn('Account swap limits were not applied: ' + str(error))
 
+        # On kernels older than 5 with ext3/ext4, an account held back by its
+        # write limit holds up every other account (see the helper).
+        try:
+            Upgrade.liftAccountWriteLimits()
+        except Exception as error:
+            Upgrade.warn('Account write limits were not lifted: ' + str(error))
+
         # A website's virtual host or PHP-FPM pool that names a system account
         # which does not exist keeps Apache, or that PHP-FPM version, from
         # starting for every website on the Apache backend (see the helper).
@@ -7280,6 +7287,66 @@ pm.max_spare_servers = 3
 
         if changed:
             print('Swap limit set for %d account(s) that have a memory limit.' % changed)
+        return changed
+
+    @staticmethod
+    def liftAccountWriteLimits(base='/etc/systemd/system.control', mounts='/proc/mounts', release=None):
+        """Remove accounts' write limits where one would hold up the whole server.
+
+        On kernels older than 5 (the 4.18 kernel of AlmaLinux 8 and its relatives)
+        an account held back by its write limit keeps an ext3/ext4 journal waiting,
+        and with it every program on the server that saves a file safely. Servers
+        with a newer kernel, or without ext3/ext4, keep their write limits. Read
+        limits are never changed. Returns the number of accounts changed.
+        """
+        try:
+            if int((release or os.uname().release).split('.')[0]) >= 5:
+                return 0
+            with open(mounts) as handle:
+                if not any(len(fields) > 2 and fields[2] in ('ext3', 'ext4')
+                           for fields in (line.split() for line in handle)):
+                    return 0
+            names = sorted(os.listdir(base))
+        except (OSError, ValueError, IndexError):
+            return 0
+
+        changed = 0
+        for name in names:
+            found = re.match(r'^user-(\d+)\.slice\.d$', name)
+            if not found:
+                continue
+            settings = []
+            for conf in ('50-IOWriteBandwidthMax.conf', '50-IOWriteIOPSMax.conf'):
+                try:
+                    with open(os.path.join(base, name, conf)) as handle:
+                        content = handle.read()
+                except (OSError, UnicodeDecodeError):
+                    continue
+                for prop, device, value in re.findall(
+                        r'^(IOWrite(?:Bandwidth|IOPS)Max)=(\S+)[ \t]+(\S+)[ \t]*$', content, re.M):
+                    setting = '%s=%s infinity' % (prop, device)
+                    if value != 'infinity' and setting not in settings:
+                        settings.append(setting)
+            if not settings:
+                continue
+
+            unit = 'user-%s.slice' % found.group(1)
+            try:
+                result = subprocess.run(
+                    ['systemctl', 'set-property', unit] + settings,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    universal_newlines=True, timeout=20)
+            except (OSError, subprocess.SubprocessError) as error:
+                Upgrade.warn('Write limit was not lifted for %s: %s' % (unit, error))
+                continue
+            if result.returncode == 0:
+                changed += 1
+            else:
+                Upgrade.warn('Write limit was not lifted for %s: %s'
+                             % (unit, (result.stderr or result.stdout or '').strip()))
+
+        if changed:
+            print('Write limit lifted for %d account(s); it would hold up other accounts on this kernel.' % changed)
         return changed
 
     @staticmethod

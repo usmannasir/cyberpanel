@@ -59,7 +59,7 @@ class SetUserLimitsSwapTests(unittest.TestCase):
         scope = {'subprocess': NS(run=self.run, PIPE=subprocess.PIPE, TimeoutExpired=subprocess.TimeoutExpired),
                  'logging': NS(writeToFile=mock.Mock())}
         manager = NS(LSCGCTL_PATH='/fixture/lscgctl', SWAP_LIMIT='0', _set_swap_limit=self.swap,
-                     _ensure_cgroups_enabled=lambda: True)
+                     _ensure_cgroups_enabled=lambda: True, _write_limit_stalls_server=lambda: False)
         package = NS(enforceDiskLimits=enforce, cpuCores=2, memoryLimitMB=2048, procHardLimit=500, ioLimitMBPS=50)
         return load(HERE / 'resourceLimits.py', 'set_user_limits', scope)(manager, 'fixtureuser', package)
 
