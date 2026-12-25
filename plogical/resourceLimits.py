@@ -6,6 +6,7 @@ Handles resource limits using OpenLiteSpeed native cgroups v2 integration
 
 import os
 import pwd
+import re
 import subprocess
 import logging as log
 import time
@@ -30,7 +31,23 @@ class ResourceLimitsManager:
     # Path to OLS cgroups control tool
     LSCGCTL_PATH = "/usr/local/lsws/lsns/bin/lscgctl"
     LSSETUP_PATH = "/usr/local/lsws/lsns/bin/lssetup"
+    # Present on OpenLiteSpeed only; the same test the rest of the panel uses.
+    OLS_BINARY_PATH = "/usr/local/lsws/bin/openlitespeed"
     OLS_CONF_PATH = "/usr/local/lsws/conf/httpd_config.conf"
+    LSWS_CONF_PATH = "/usr/local/lsws/conf/httpd_config.xml"
+    # Written by the web server once namespaces are allowed; lscgctl refuses to run without it.
+    LSCNTR_PATH = "/usr/local/lsws/lsns/conf/lscntr.txt"
+
+    # The web server reads "cgroups" as 0 = disabled, 1 = allowed but off for every
+    # site that does not ask for it, 2 = on. Only 2 starts a site's processes inside
+    # its account's slice, which is where the limits set below apply.
+    CGROUPS_ON = 2
+    # "namespace" uses the same three values. 1 isolates no site; 2 isolates every site.
+    NAMESPACE_ALLOWED = 1
+
+    # Where systemd keeps the limits set with "systemctl set-property".
+    SYSTEMD_CONTROL_PATH = "/etc/systemd/system.control"
+    MOUNTS_PATH = "/proc/mounts"
 
     # Swap an account may use on top of its memory limit. Without a swap limit the
     # kernel moves an account that passes its memory limit to swap instead of ending
@@ -149,99 +166,16 @@ class ResourceLimitsManager:
                 logging.writeToFile("For RHEL 8 family, see instructions above to enable cgroups v2")
                 return False
 
-            # Check if lscgctl exists and is properly configured
-            needs_setup = False
+            if not os.path.exists(self.LSCGCTL_PATH) or not os.path.exists(self.LSSETUP_PATH):
+                logging.writeToFile("LiteSpeed Containers tools (lscgctl, lssetup) not found, cannot set resource limits")
+                return False
 
-            if not os.path.exists(self.LSCGCTL_PATH):
-                logging.writeToFile("lscgctl not found, attempting to run lssetup...")
-                needs_setup = True
-            else:
-                # lscgctl exists, but check if LiteSpeed Containers is actually configured
-                # by testing a simple command
-                try:
-                    test_result = subprocess.run(
-                        [self.LSCGCTL_PATH, 'version'],
-                        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                        universal_newlines=True,
-                        timeout=10
-                    )
-
-                    # Check for the error message that indicates setup is needed
-                    if "You must configure LiteSpeed for LiteSpeed Containers" in test_result.stderr:
-                        logging.writeToFile("LiteSpeed Containers not configured, attempting to run lssetup...")
-                        needs_setup = True
-                except Exception as e:
-                    logging.writeToFile(f"Error testing lscgctl: {str(e)}, attempting to run lssetup...")
-                    needs_setup = True
-
-            # Run lssetup if needed
-            if needs_setup:
-                if os.path.exists(self.LSSETUP_PATH):
-                    logging.writeToFile("Running lssetup to configure LiteSpeed Containers...")
-                    # -n only sets a minimum; -m prevents absent namespace settings
-                    # from defaulting to isolation while preserving explicit admin choices.
-                    result = subprocess.run(
-                        [self.LSSETUP_PATH, '-c', '2', '-n', '0', '-m', '0', '-s', '/usr/local/lsws'],
-                        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                        universal_newlines=True,
-                        timeout=30
-                    )
-
-                    if result.returncode == 0:
-                        logging.writeToFile(f"lssetup completed: {result.stdout}")
-
-                        # Verify lssetup actually configured things by testing lscgctl
-                        time.sleep(2)  # Give it a moment to initialize
-                        verify_result = subprocess.run(
-                            [self.LSCGCTL_PATH, 'version'],
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            universal_newlines=True,
-                            timeout=10
-                        )
-
-                        if "You must configure LiteSpeed" in verify_result.stderr:
-                            logging.writeToFile("lssetup completed but lscgctl still not configured")
-                            logging.writeToFile(f"lscgctl error: {verify_result.stderr}")
-                            logging.writeToFile("Trying lssetup with different parameters...")
-
-                            # Try again with more slices
-                            result2 = subprocess.run(
-                                [self.LSSETUP_PATH, '-c', '10', '-n', '0', '-m', '0', '-s', '/usr/local/lsws'],
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                universal_newlines=True,
-                                timeout=30
-                            )
-                            logging.writeToFile(f"Second lssetup attempt: {result2.stdout if result2.returncode == 0 else result2.stderr}")
-
-                            # Give it another moment and verify again
-                            time.sleep(2)
-                            verify_result2 = subprocess.run(
-                                [self.LSCGCTL_PATH, 'version'],
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                universal_newlines=True,
-                                timeout=10
-                            )
-
-                            if "You must configure LiteSpeed" in verify_result2.stderr:
-                                logging.writeToFile("lscgctl still not working after second attempt")
-                                logging.writeToFile("Please manually run: /usr/local/lsws/lsns/bin/lssetup -c 10 -n 0 -m 0 -s /usr/local/lsws")
-                                return False
-                            else:
-                                logging.writeToFile("lssetup successful on second attempt")
-                        else:
-                            logging.writeToFile("lssetup verification successful")
-                    else:
-                        logging.writeToFile(f"lssetup failed: {result.stderr}")
-                        return False
-                else:
-                    logging.writeToFile(f"lssetup not found at {self.LSSETUP_PATH}")
+            if not os.path.exists(self.OLS_BINARY_PATH):
+                # LiteSpeed Enterprise keeps its settings in httpd_config.xml. They are only read here.
+                if not self._lsws_containers_ready():
                     return False
-
-            # Check if cgroups are enabled in OLS config
-            if not self._check_ols_cgroups_enabled():
-                logging.writeToFile("Enabling cgroups in OpenLiteSpeed configuration...")
-                if not self._enable_ols_cgroups():
-                    return False
+            elif not self._setup_ols_containers():
+                return False
 
             self._initialized = True
             logging.writeToFile("OpenLiteSpeed cgroups support ready")
@@ -251,117 +185,246 @@ class ResourceLimitsManager:
             logging.writeToFile(f"Error ensuring cgroups enabled: {str(e)}")
             return False
 
-    def _check_ols_cgroups_enabled(self):
+    def _ols_setting(self, config, name):
         """
-        Check if cgroups are enabled in OpenLiteSpeed config
+        Read the server-level cgroups or namespace setting from OpenLiteSpeed config text
 
         Returns:
-            bool: True if enabled, False otherwise
+            int or None: the value, None when the setting is absent
+        """
+        if name == 'cgroups':
+            section = re.search(r'CGIRLimit\s*\{([^}]*)\}', config)
+            if not section:
+                return None
+            match = re.search(r'^[ \t]*cgroups[ \t]+(\d+)[ \t]*$', section.group(1), re.MULTILINE)
+        else:
+            match = re.search(r'^namespace[ \t]+(\d+)[ \t]*$', config, re.MULTILINE)
+        return int(match.group(1)) if match else None
+
+    def _ols_config_with_limits_on(self, config):
+        """
+        Return OpenLiteSpeed config text with cgroups on and namespaces allowed
+
+        A namespace setting of 1 or 2 is kept: 1 is all that is needed here, and 2 is
+        an administrator's choice to isolate every site.
+
+        Returns:
+            str or None: the new text, None when there is no CGIRLimit section
+        """
+        section = re.search(r'CGIRLimit\s*\{[^}]*\}', config)
+        if not section:
+            return None
+
+        old_section = section.group(0)
+        line = '  cgroups                 %d' % self.CGROUPS_ON
+        pattern = r'^[ \t]*cgroups[ \t]+\d+[ \t]*$'
+        if re.search(pattern, old_section, re.MULTILINE):
+            new_section = re.sub(pattern, line, old_section, flags=re.MULTILINE)
+        else:
+            body = old_section[:-1]
+            if not body.endswith('\n'):
+                body += '\n'
+            new_section = body + line + '\n}'
+
+        namespace = self._ols_setting(config, 'namespace')
+        if namespace is None:
+            new_section += '\nnamespace %d' % self.NAMESPACE_ALLOWED
+        config = config.replace(old_section, new_section, 1)
+        if namespace == 0:
+            config = re.sub(r'^namespace[ \t]+0[ \t]*$', 'namespace %d' % self.NAMESPACE_ALLOWED,
+                            config, count=1, flags=re.MULTILINE)
+        return config
+
+    def _setup_ols_containers(self):
+        """
+        Make OpenLiteSpeed start every site's processes inside its account's slice
+
+        Needs cgroups on, namespaces allowed (no site is isolated by that), and the
+        lscntr.txt file the server then writes, without which lscgctl refuses to run.
+
+        Returns:
+            bool: True if the server is set up, False otherwise
         """
         try:
-            if not os.path.exists(self.OLS_CONF_PATH):
-                logging.writeToFile(f"OLS config not found at {self.OLS_CONF_PATH}")
-                return False
-
             with open(self.OLS_CONF_PATH, 'r') as f:
                 config = f.read()
-
-            # Look for CGIRLimit section and check cgroups value
-            # Pattern: cgroups followed by whitespace and value
-            import re
-
-            # Find CGIRLimit section
-            cgirlimit_match = re.search(r'CGIRLimit\s*\{([^}]+)\}', config, re.DOTALL)
-            if not cgirlimit_match:
-                logging.writeToFile("CGIRLimit section not found in OLS config")
-                return False
-
-            cgirlimit_section = cgirlimit_match.group(1)
-
-            # Check for cgroups setting
-            cgroups_match = re.search(r'cgroups\s+(\d+)', cgirlimit_section)
-            if cgroups_match:
-                value = int(cgroups_match.group(1))
-                # 1 = On, 0 = Off, 2 = Disabled
-                if value == 1:
-                    logging.writeToFile("cgroups already enabled in OLS config")
-                    return True
-                else:
-                    logging.writeToFile(f"cgroups is set to {value} (need 1 for enabled)")
-                    return False
-            else:
-                logging.writeToFile("cgroups setting not found in CGIRLimit section")
-                return False
-
-        except Exception as e:
-            logging.writeToFile(f"Error checking OLS cgroups config: {str(e)}")
+        except OSError as e:
+            logging.writeToFile(f"Cannot read OLS config {self.OLS_CONF_PATH}: {str(e)}")
             return False
 
-    def _enable_ols_cgroups(self):
-        """
-        Enable cgroups in OpenLiteSpeed configuration
+        cgroups = self._ols_setting(config, 'cgroups')
+        namespace = self._ols_setting(config, 'namespace')
+        settings_ok = (cgroups == self.CGROUPS_ON
+                       and namespace is not None and namespace >= self.NAMESPACE_ALLOWED)
 
-        Returns:
-            bool: True if successful, False otherwise
-        """
+        if settings_ok and os.path.exists(self.LSCNTR_PATH):
+            return True
+
+        if not settings_ok:
+            new_config = self._ols_config_with_limits_on(config)
+            if new_config is None:
+                logging.writeToFile("CGIRLimit section not found in OLS config, cannot enable cgroups")
+                return False
+
+            logging.writeToFile(f"Enabling per-account limits in OpenLiteSpeed "
+                                f"(cgroups was {cgroups}, namespace was {namespace})")
+            try:
+                backup_path = self.OLS_CONF_PATH + '.backup'
+                with open(backup_path, 'w') as f:
+                    f.write(config)
+                os.chmod(backup_path, 0o600)
+                with open(self.OLS_CONF_PATH, 'w') as f:
+                    f.write(new_config)
+            except OSError as e:
+                logging.writeToFile(f"Cannot write OLS config {self.OLS_CONF_PATH}: {str(e)}")
+                return False
+
+        # lssetup turns on accounting and controller delegation. The settings above are
+        # already what it asks for, so it neither edits the config nor restarts the server.
+        # -n 1 -m 1: never isolate every site. -u: never replace the web server.
         try:
-            if not os.path.exists(self.OLS_CONF_PATH):
-                return False
-
-            # Read the config file
-            with open(self.OLS_CONF_PATH, 'r') as f:
-                config = f.read()
-
-            import re
-
-            # Find CGIRLimit section
-            cgirlimit_match = re.search(r'(CGIRLimit\s*\{[^}]+\})', config, re.DOTALL)
-            if not cgirlimit_match:
-                logging.writeToFile("CGIRLimit section not found, cannot enable cgroups")
-                return False
-
-            old_section = cgirlimit_match.group(1)
-
-            # Check if cgroups line exists
-            if re.search(r'cgroups\s+\d+', old_section):
-                # Replace existing cgroups value with 1
-                new_section = re.sub(r'cgroups\s+\d+', 'cgroups                 1', old_section)
-            else:
-                # Add cgroups line before the closing brace
-                new_section = old_section.replace('}', '  cgroups                 1\n}')
-
-            # Replace in config
-            new_config = config.replace(old_section, new_section)
-
-            # Backup original config
-            backup_path = self.OLS_CONF_PATH + '.backup'
-            with open(backup_path, 'w') as f:
-                f.write(config)
-
-            # Write new config
-            with open(self.OLS_CONF_PATH, 'w') as f:
-                f.write(new_config)
-
-            logging.writeToFile("Enabled cgroups in OLS config, restarting OpenLiteSpeed...")
-
-            # Graceful restart of OLS
             result = subprocess.run(
-                ['/usr/local/lsws/bin/lswsctrl', 'restart'],
+                [self.LSSETUP_PATH, '-u', '-c', str(self.CGROUPS_ON),
+                 '-n', str(self.NAMESPACE_ALLOWED), '-m', str(self.NAMESPACE_ALLOWED),
+                 '-s', '/usr/local/lsws'],
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 universal_newlines=True,
-                timeout=30
+                timeout=60
             )
+            if result.returncode != 0:
+                logging.writeToFile(f"lssetup reported: {result.stderr if result.stderr else result.stdout}")
+        except (OSError, subprocess.SubprocessError) as e:
+            logging.writeToFile(f"lssetup could not be run: {str(e)}")
 
-            if result.returncode == 0:
-                logging.writeToFile("OpenLiteSpeed restarted successfully")
-                return True
-            else:
-                logging.writeToFile(f"Failed to restart OpenLiteSpeed: {result.stderr}")
-                return False
-
-        except Exception as e:
-            logging.writeToFile(f"Error enabling OLS cgroups: {str(e)}")
+        # The same restart the panel uses everywhere for OpenLiteSpeed: it keeps the
+        # web server inside its own service.
+        try:
+            result = subprocess.run(
+                ['systemctl', 'restart', 'lsws'],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                universal_newlines=True,
+                timeout=60
+            )
+        except (OSError, subprocess.SubprocessError) as e:
+            logging.writeToFile(f"Failed to restart OpenLiteSpeed: {str(e)}")
             return False
+        if result.returncode != 0:
+            logging.writeToFile(f"Failed to restart OpenLiteSpeed: {result.stderr}")
+            return False
+
+        # The server writes lscntr.txt with its first status report after the restart.
+        for _ in range(30):
+            if os.path.exists(self.LSCNTR_PATH):
+                # PHP that was already running stays outside its account's slice, and
+                # so outside its limits, until it is started again. The web server
+                # starts it again on the next request, as with "Restart PHP".
+                try:
+                    subprocess.run(['pkill', '-x', 'lsphp'],
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
+                except (OSError, subprocess.SubprocessError) as e:
+                    logging.writeToFile(f"Running PHP was not restarted: {str(e)}")
+                logging.writeToFile("OpenLiteSpeed is set up for per-account limits")
+                return True
+            time.sleep(1)
+
+        logging.writeToFile(f"OpenLiteSpeed did not write {self.LSCNTR_PATH}; resource limits cannot be set")
+        return False
+
+    def _lsws_containers_ready(self):
+        """
+        Check that LiteSpeed Enterprise starts sites inside their account's slice
+
+        Returns:
+            bool: True if cgroups are on and lscgctl can run, False otherwise
+        """
+        try:
+            with open(self.LSWS_CONF_PATH, 'r') as f:
+                config = f.read()
+        except OSError as e:
+            logging.writeToFile(f"Cannot read LiteSpeed config {self.LSWS_CONF_PATH}: {str(e)}")
+            return False
+
+        match = re.search(r'<cgroups>\s*(\d+)\s*</cgroups>', config)
+        cgroups = int(match.group(1)) if match else None
+        if cgroups == self.CGROUPS_ON and os.path.exists(self.LSCNTR_PATH):
+            return True
+
+        logging.writeToFile(f"LiteSpeed Enterprise is not set up for per-account limits "
+                            f"(cgroups is {cgroups} in {self.LSWS_CONF_PATH}). "
+                            f"Set it up with {self.LSSETUP_PATH}.")
+        return False
+
+    def _write_limit_stalls_server(self):
+        """
+        Tell whether an account's write limit can hold up every other account here
+
+        On kernels older than 5 (the 4.18 kernel of AlmaLinux 8 and its relatives),
+        an account held back by its write limit keeps an ext3/ext4 journal waiting,
+        and with it every other program that saves a file safely (database commits,
+        mail delivery, package updates). Measured on kernel 4.18 with ext4: a 4 KB
+        safe save took 5 to 18 seconds beside one such account, 0.01 seconds with
+        no write limit. XFS on 4.18 and ext4 on kernels 5.14, 5.15 and 6.8 stayed
+        under 0.7 seconds, so the write limit is kept there.
+
+        Returns:
+            bool: True if write limits must not be used on this server
+        """
+        try:
+            if int(os.uname().release.split('.')[0]) >= 5:
+                return False
+            with open(self.MOUNTS_PATH, 'r') as f:
+                return any(len(fields) > 2 and fields[2] in ('ext3', 'ext4')
+                           for fields in (line.split() for line in f))
+        except (OSError, ValueError, IndexError):
+            return False
+
+    def _lift_write_limits(self, username):
+        """
+        Remove the write limits lscgctl set on a Linux user's systemd slice
+
+        lscgctl --io sets one figure for reading and for writing. The read limit stays.
+
+        Returns:
+            bool: True if no write limit is left, False otherwise
+        """
+        try:
+            uid = pwd.getpwnam(username).pw_uid
+        except KeyError:
+            logging.writeToFile(f"Cannot lift write limits: Linux user {username} does not exist")
+            return False
+
+        unit = f'user-{uid}.slice'
+        settings = []
+        for name in ('50-IOWriteBandwidthMax.conf', '50-IOWriteIOPSMax.conf'):
+            try:
+                with open(os.path.join(self.SYSTEMD_CONTROL_PATH, unit + '.d', name), 'r') as f:
+                    content = f.read()
+            except (OSError, UnicodeDecodeError):
+                continue
+            for prop, device, value in re.findall(
+                    r'^(IOWrite(?:Bandwidth|IOPS)Max)=(\S+)[ \t]+(\S+)[ \t]*$', content, re.MULTILINE):
+                setting = f'{prop}={device} infinity'
+                if value != 'infinity' and setting not in settings:
+                    settings.append(setting)
+
+        if not settings:
+            return True
+
+        try:
+            result = subprocess.run(
+                ['systemctl', 'set-property', unit] + settings,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                universal_newlines=True,
+                timeout=20
+            )
+        except (OSError, subprocess.SubprocessError) as e:
+            logging.writeToFile(f"Error lifting write limits for {username}: {str(e)}")
+            return False
+        if result.returncode != 0:
+            logging.writeToFile(f"Failed to lift write limits for {username}: "
+                                f"{result.stderr if result.stderr else result.stdout}")
+            return False
+        return True
 
     def _set_swap_limit(self, username, value):
         """
@@ -452,8 +515,8 @@ class ResourceLimitsManager:
                 '--tasks', str(max_tasks)
             ]
 
-            # Note: I/O limits are configured but may not be enforced at kernel level
-            # without systemd io controller delegation to user slices
+            # --io sets the same figure for reading and for writing; the write limit
+            # is lifted again below on servers where it would stall other accounts.
 
             logging.writeToFile(f"Setting limits for user {username}: CPU={cpu_percent}%, MEM={memory_limit}, I/O={package.ioLimitMBPS}MB/s, TASKS={max_tasks}")
 
@@ -468,6 +531,10 @@ class ResourceLimitsManager:
                 # A memory limit without a swap limit lets the account stall the server.
                 if not self._set_swap_limit(username, self.SWAP_LIMIT):
                     logging.writeToFile(f"Resource limits set for {username}, but its swap limit could not be set")
+                    return False
+
+                if self._write_limit_stalls_server() and not self._lift_write_limits(username):
+                    logging.writeToFile(f"Resource limits set for {username}, but its write limit could not be lifted")
                     return False
 
                 logging.writeToFile(f"Successfully set resource limits for {username}")
