@@ -17,7 +17,11 @@ class ResourceLimitRemovalTests(unittest.TestCase):
                  'subprocess': NS(run=run, PIPE=subprocess.PIPE, TimeoutExpired=subprocess.TimeoutExpired),
                  'logging': NS(writeToFile=mock.Mock())}
         exec(compile(ast.Module(body=[method], type_ignores=[]), 'resource-limits', 'exec'), scope)
-        value = scope['remove_user_limits'](NS(LSCGCTL_PATH='/fixture/lscgctl'), 'fixtureuser')
+        swap = mock.Mock(return_value=True)
+        value = scope['remove_user_limits'](NS(LSCGCTL_PATH='/fixture/lscgctl', _set_swap_limit=swap),
+                                            'fixtureuser')
+        # The swap limit, which lscgctl does not know, is lifted before the reset.
+        swap.assert_called_once_with('fixtureuser', 'infinity')
         self.assertEqual(['/fixture/lscgctl', 'reset-user', 'fixtureuser'], run.call_args[0][0])
         return value
 
