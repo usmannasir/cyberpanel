@@ -17,6 +17,7 @@ except:
 import threading as multi
 from plogical.processUtilities import ProcessUtilities
 from .models import IncJob, JobSnapshots
+from .destinations import is_offered
 from .resticOutput import extract_snapshot_id
 from . import mailArchive
 from websiteFunctions.models import Websites
@@ -65,15 +66,17 @@ class IncJobs(multi.Thread):
             self.restorePoint()
 
     def getRemoteBackups(self):
+        # The password and the destination come with the request: each is one
+        # word of the command, whatever it holds.
         if self.backupDestinations[:4] == 'sftp':
             path = '/home/backup/%s' % (self.website)
-            command = 'export RESTIC_PASSWORD=%s PATH=${PATH}:/usr/bin && restic -r %s:%s snapshots' % (
-                self.passwordFile, self.backupDestinations, path)
+            command = 'export RESTIC_PASSWORD=%s PATH=${PATH}:/usr/bin && restic -r %s snapshots' % (
+                shlex.quote(str(self.passwordFile)), shlex.quote('%s:%s' % (self.backupDestinations, path)))
             return ProcessUtilities.outputExecutioner(command, self.externalApp).split('\n')
         else:
             key, secret = self.getAWSData()
             command = 'export RESTIC_PASSWORD=%s AWS_ACCESS_KEY_ID=%s AWS_SECRET_ACCESS_KEY=%s  && restic -r s3:s3.amazonaws.com/%s snapshots' % (
-                self.passwordFile, key, secret, self.website)
+                shlex.quote(str(self.passwordFile)), key, secret, self.website)
             return ProcessUtilities.outputExecutioner(command, self.externalApp).split('\n')
 
     def fetchCurrentBackups(self):
@@ -133,7 +136,8 @@ class IncJobs(multi.Thread):
         key = self.backupDestinations.split('/')[-1]
         path = '/home/cyberpanel/aws/%s' % (key)
         secret = open(path, 'r').read()
-        return key, secret
+        # Both are written into command lines: each stays one word there.
+        return shlex.quote(key), shlex.quote(secret)
 
     ## Last argument delete is set when the snapshot is to be deleted from this repo, when this argument is set, any preceding argument is not used
 
@@ -181,9 +185,11 @@ class IncJobs(multi.Thread):
 
                     key, secret = self.getAWSData()
 
+                    # The password and the snapshot come with the request:
+                    # each is one word of the command, whatever it holds.
                     command = 'export RESTIC_PASSWORD=%s AWS_ACCESS_KEY_ID=%s AWS_SECRET_ACCESS_KEY=%s  && restic -r s3:s3.amazonaws.com/%s restore %s --target %s' % (
-                        self.passwordFile,
-                        key, secret, self.website, snapshotID, self.restoreTarget)
+                        shlex.quote(str(self.passwordFile)),
+                        key, secret, self.website, shlex.quote(str(snapshotID)), self.restoreTarget)
 
                     result = ProcessUtilities.outputExecutioner(command, self.externalApp)
 
@@ -892,8 +898,8 @@ class IncJobs(multi.Thread):
 
             elif self.backupDestinations[:4] == 'sftp':
                 remotePath = '/home/backup/%s' % (self.website.domain)
-                command = 'export PATH=${PATH}:/usr/bin && restic init --repo %s:%s --password-file %s' % (
-                    self.backupDestinations, remotePath, self.passwordFile)
+                command = 'export PATH=${PATH}:/usr/bin && restic init --repo %s --password-file %s' % (
+                    shlex.quote('%s:%s' % (self.backupDestinations, remotePath)), self.passwordFile)
                 result = ProcessUtilities.outputExecutioner(command, self.externalApp)
 
                 if os.path.exists(ProcessUtilities.debugPath):
@@ -947,6 +953,15 @@ Subject: %s
             websiteData = self.extraArgs['websiteData']
             websiteEmails = self.extraArgs['websiteEmails']
             websiteDatabases = self.extraArgs['websiteDatabases']
+
+            # The destination comes with a request or from a stored schedule
+            # and is part of the commands below. A scheduled backup runs them
+            # as root, so nothing is run for a destination the panel does not
+            # offer itself.
+            if not is_offered(self.backupDestinations, local=True):
+                logging.statusWriter(self.statusPath,
+                                     'The backup destination is not one of the configured destinations. [5009]', 1)
+                return 0
 
             ### Checking if restic is installed before moving on
 
