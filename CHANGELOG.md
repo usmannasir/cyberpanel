@@ -512,6 +512,21 @@ changing anything and leave one copy of each Python package in the panel.
   programs a few tenths of a second at most and protects them from a
   website that writes without pause.
 
+### Fixed later in build 22 (2026-12-27)
+- Security: a user who was given the "Schedule Backup" permission in a
+  custom role could see, change and delete the backup schedules of other
+  accounts on the same server, and add any website on the server to a
+  schedule, because a schedule was not tied to the account that owns the
+  websites in it. A scheduled backup runs as the system administrator, so
+  this let one customer have another customer's websites backed up. Backup
+  schedules now belong to the account whose websites they hold: a user who
+  is not an administrator sees and manages only schedules whose websites
+  they own, and can add only their own websites. Administrators are
+  unchanged, and schedules made before this update keep running. The panel
+  also accepts only its own configured backup destinations, a known
+  frequency and a whole-number retention for a schedule. Reported by
+  Shalitha Madhuwantha.
+
 ## v3.0.21 (build 21) — 2026-11-25
 
 Upgrades from releases older than 3.0.8 no longer stop at the mail check, and

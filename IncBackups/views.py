@@ -1,5 +1,6 @@
 import json
 import os
+import shlex
 import stat
 import time
 from pathlib import Path
@@ -22,6 +23,7 @@ from websiteFunctions.models import Websites
 from .IncBackupProvider import IncBackupProvider
 from .IncBackupPath import IncBackupPath
 from .IncBackupsControl import IncJobs
+from .destinations import is_offered, offered
 from .jobStatus import job_end, DONE, FAILED
 from .models import IncJob, BackupJob, JobSites, JobSnapshots
 
@@ -35,25 +37,82 @@ def def_renderer(request, templateName, args, context=None):
 
 
 def _get_destinations(local: bool = False):
-    destinations = []
-    if local:
-        destinations.append('local')
-    path = Path(IncBackupPath.SFTP.value)
-    if path.exists():
-        for item in path.iterdir():
-            destinations.append('sftp:%s' % item.name)
-
-    path = Path(IncBackupPath.AWS.value)
-    if path.exists():
-        for item in path.iterdir():
-            destinations.append('s3:s3.amazonaws.com/%s' % item.name)
-    return destinations
+    return offered(local)
 
 
 def _get_user_acl(request):
     user_id = request.session['userID']
     current_acl = ACLManager.loadedACL(user_id)
     return user_id, current_acl
+
+
+# What the schedule page offers as backup frequency.
+SCHEDULE_FREQUENCIES = ('Daily', 'Weekly')
+
+
+def _single_name(value):
+    """Whether a destination name can be a file name of its own: one path part, no blanks."""
+    return isinstance(value, str) and value not in ('', '.', '..') and '/' not in value and '\\' not in value \
+        and not any(char.isspace() or ord(char) < 32 for char in value)
+
+
+def _whole_number(value):
+    """The value as a whole number of zero or more, or None when it is not one."""
+    if isinstance(value, str) and 0 < len(value) < 11 and all(char in '0123456789' for char in value):
+        value = int(value)
+    if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 2147483647:
+        return value
+    return None
+
+
+def _owns_site(site, admin, current_acl):
+    """Whether this user may act on this website. A name that is no website is nobody's."""
+    try:
+        return isinstance(site, str) and ACLManager.checkOwnership(site, admin, current_acl) == 1
+    except BaseException:
+        return False
+
+
+def _may_schedule_sites(sites, admin, current_acl):
+    """Whether this user may make a schedule for these websites.
+
+    Whoever is not an administrator names at least one website, and every
+    one of them is their own or one of their users'.
+    """
+    if not isinstance(sites, list) or not all(isinstance(site, str) for site in sites):
+        return False
+    if current_acl['admin'] == 1:
+        return True
+    return bool(sites) and all(_owns_site(site, admin, current_acl) for site in sites)
+
+
+def _may_manage_schedule(job, admin, current_acl):
+    """Whether this user may see and change this backup schedule.
+
+    A schedule has no owner of its own. An administrator manages every
+    schedule; anyone else only a schedule in which every website is their
+    own or one of their users'. A schedule without websites, or with a
+    website that no longer exists, is left to the administrators.
+    """
+    if current_acl['admin'] == 1:
+        return True
+    sites = [jobsite.website for jobsite in job.jobsites_set.all()]
+    return bool(sites) and all(_owns_site(site, admin, current_acl) for site in sites)
+
+
+def _managed_schedule(job_id, admin, current_acl):
+    """The schedule with this number, or None when this user may not manage it.
+
+    A number that names no schedule and somebody else's schedule get the same
+    answer. For an administrator a missing schedule is the error it was.
+    """
+    if current_acl['admin'] == 1:
+        return BackupJob.objects.get(pk=job_id)
+    try:
+        job = BackupJob.objects.get(pk=job_id)
+    except BaseException:
+        return None
+    return job if _may_manage_schedule(job, admin, current_acl) else None
 
 
 
@@ -102,9 +161,17 @@ def add_destination(request):
 
             ip_address = data['IPAddress']
             password = data['password']
+            port = data.get('backupSSHPort', '22')
+
+            # The name becomes a file name here and a line of the SSH settings,
+            # and the three go into a command run as root: a name of one path
+            # part, a text password and a port number, each kept as one word.
+            if not _single_name(ip_address) or not isinstance(password, str) or _whole_number(port) is None:
+                final_dic = {'status': 0, 'error_message': 'Invalid host name, password or port.'}
+                final_json = json.dumps(final_dic)
+                return HttpResponse(final_json)
 
             address_file = path / ip_address
-            port = data.get('backupSSHPort', '22')
 
             if address_file.exists():
                 final_dic = {'status': 0, 'error_message': 'This destination already exists.'}
@@ -115,7 +182,7 @@ def add_destination(request):
             backup_utils = Path(vhu.cyberPanel) / "plogical/backupUtilities.py"
 
             exec_args = "submitDestinationCreation --ipAddress %s --password %s --port %s --user %s" % \
-                        (ip_address, password, port, 'root')
+                        (shlex.quote(ip_address), shlex.quote(password), shlex.quote(str(port)), 'root')
 
             exec_cmd = "%s %s %s" % (python_path, backup_utils, exec_args)
 
@@ -164,6 +231,12 @@ def add_destination(request):
 
             access_key = data['AWS_ACCESS_KEY_ID']
             secret_key = data['AWS_SECRET_ACCESS_KEY']
+
+            # The key is the name of the file that holds the secret.
+            if not _single_name(access_key) or not isinstance(secret_key, str):
+                final_dic = {'status': 0, 'error_message': 'Invalid access key or secret key.'}
+                final_json = json.dumps(final_dic)
+                return HttpResponse(final_json)
 
             aws_file = path / access_key
 
@@ -276,6 +349,12 @@ def fetch_current_backups(request):
 
         if 'backupDestinations' in data:
             backup_destinations = data['backupDestinations']
+
+            # Only the remote destinations the restore page lists.
+            if not is_offered(backup_destinations):
+                final_json = json.dumps({'status': 0, 'error_message': "Select one of the listed backup destinations."})
+                return HttpResponse(final_json)
+
             extra_args = {'website': backup_domain, 'backupDestinations': backup_destinations}
 
             if 'password' in data:
@@ -319,6 +398,12 @@ def submit_backup_creation(request):
             pass
         else:
             return ACLManager.loadErrorJson('metaStatus', 0)
+
+        # The destination is part of the commands of the backup: only one the page lists.
+        if not is_offered(backup_destinations, local=True):
+            final_json = json.dumps({'status': 0, 'metaStatus': 0,
+                                     'error_message': "Select one of the listed backup destinations."})
+            return HttpResponse(final_json)
 
         temp_path = Path("/home/cyberpanel/") / str(randint(1000, 9999))
 
@@ -511,6 +596,11 @@ def restore_point(request):
         if data['reconstruct'] != 'remote':
             if not JobSnapshots.objects.filter(id=job_id, job__website__domain=backup_domain).exists():
                 return ACLManager.loadErrorJson('metaStatus', 0)
+        # A remote restore names its destination: only one the restore page lists.
+        elif not is_offered(data['backupDestinations']):
+            final_json = json.dumps({'status': 0, 'metaStatus': 0,
+                                     'error_message': "Select one of the listed backup destinations."})
+            return HttpResponse(final_json)
 
         temp_path = Path("/home/cyberpanel/") / str(randint(1000, 9999))
 
@@ -566,13 +656,32 @@ def submit_backup_schedule(request):
         user_id, current_acl = _get_user_acl(request)
         if ACLManager.currentContextPermission(current_acl, 'scheduleBackups') == 0:
             return ACLManager.loadErrorJson('scheduleStatus', 0)
+        admin = Administrator.objects.get(pk=user_id)
 
         data = json.loads(request.body)
 
         backup_dest = data['backupDestinations']
         backup_freq = data['backupFreq']
-        backup_retention = data['backupRetention']
+        backup_retention = _whole_number(data['backupRetention'])
         backup_sites = data['websitesToBeBacked']
+
+        # The scheduler backs up every website of a schedule, as root: a
+        # schedule holds only websites of the user who makes it.
+        if not _may_schedule_sites(backup_sites, admin, current_acl):
+            return ACLManager.loadErrorJson('scheduleStatus', 0)
+
+        # The rest of a schedule is what the page offers, nothing else.
+        if not is_offered(backup_dest, local=True):
+            final_json = json.dumps({'status': 0, 'error_message': "Select one of the listed backup destinations."})
+            return HttpResponse(final_json)
+
+        if backup_freq not in SCHEDULE_FREQUENCIES:
+            final_json = json.dumps({'status': 0, 'error_message': "Select Daily or Weekly as the backup frequency."})
+            return HttpResponse(final_json)
+
+        if backup_retention is None:
+            final_json = json.dumps({'status': 0, 'error_message': "Backup retention must be a whole number."})
+            return HttpResponse(final_json)
 
         backup_data = 1 if 'websiteData' in data else 0
         backup_emails = 1 if 'websiteEmails' in data else 0
@@ -599,11 +708,15 @@ def get_current_backup_schedules(request):
         user_id, current_acl = _get_user_acl(request)
         if ACLManager.currentContextPermission(current_acl, 'scheduleBackups') == 0:
             return ACLManager.loadErrorJson('fetchStatus', 0)
+        admin = Administrator.objects.get(pk=user_id)
 
         records = BackupJob.objects.all()
 
         json_data = []
         for items in records:
+            # Only the schedules this user may manage are listed.
+            if not _may_manage_schedule(items, admin, current_acl):
+                continue
             json_data.append({'id': items.id,
                               'destination': items.destination,
                               'frequency': items.frequency,
@@ -623,10 +736,13 @@ def fetch_sites(request):
         user_id, current_acl = _get_user_acl(request)
         if ACLManager.currentContextPermission(current_acl, 'scheduleBackups') == 0:
             return ACLManager.loadErrorJson('fetchStatus', 0)
+        admin = Administrator.objects.get(pk=user_id)
 
         data = json.loads(request.body)
 
-        job = BackupJob.objects.get(pk=data['id'])
+        job = _managed_schedule(data['id'], admin, current_acl)
+        if job is None:
+            return ACLManager.loadErrorJson('fetchStatus', 0)
 
         json_data = []
         for jobsite in job.jobsites_set.all():
@@ -648,12 +764,15 @@ def schedule_delete(request):
         user_id, current_acl = _get_user_acl(request)
         if ACLManager.currentContextPermission(current_acl, 'scheduleBackups') == 0:
             return ACLManager.loadErrorJson('scheduleStatus', 0)
+        admin = Administrator.objects.get(pk=user_id)
 
         data = json.loads(request.body)
 
         job_id = data['id']
 
-        backup_job = BackupJob.objects.get(id=job_id)
+        backup_job = _managed_schedule(job_id, admin, current_acl)
+        if backup_job is None:
+            return ACLManager.loadErrorJson('scheduleStatus', 0)
         backup_job.delete()
 
         final_json = json.dumps({'status': 1, 'error_message': "None"})
@@ -685,6 +804,7 @@ def save_changes(request):
         user_id, current_acl = _get_user_acl(request)
         if ACLManager.currentContextPermission(current_acl, 'scheduleBackups') == 0:
             return ACLManager.loadErrorJson('scheduleStatus', 0)
+        admin = Administrator.objects.get(pk=user_id)
 
         data = json.loads(request.body)
 
@@ -694,7 +814,9 @@ def save_changes(request):
         backup_emails = data['websiteEmails'] if 'websiteEmails' in data else 0
         backup_databases = data['websiteDatabases'] if 'websiteDatabases' in data else 0
 
-        job = BackupJob.objects.get(pk=job_id)
+        job = _managed_schedule(job_id, admin, current_acl)
+        if job is None:
+            return ACLManager.loadErrorJson('scheduleStatus', 0)
 
         job.websiteData = int(backup_data)
         job.websiteDatabases = int(backup_databases)
@@ -710,16 +832,27 @@ def save_changes(request):
 
 def remove_site(request):
     try:
-        _, current_acl = _get_user_acl(request)
+        user_id, current_acl = _get_user_acl(request)
         if ACLManager.currentContextPermission(current_acl, 'scheduleBackups') == 0:
             return ACLManager.loadErrorJson('scheduleStatus', 0)
+        admin = Administrator.objects.get(pk=user_id)
 
         data = json.loads(request.body)
 
         job_id = data['id']
         website = data['website']
-        job = BackupJob.objects.get(pk=job_id)
+        job = _managed_schedule(job_id, admin, current_acl)
+        if job is None:
+            return ACLManager.loadErrorJson('scheduleStatus', 0)
         site = JobSites.objects.get(job=job, website=website)
+
+        # Whoever is not an administrator manages a schedule through its
+        # websites, so its last website stays: the schedule is deleted instead.
+        if current_acl['admin'] != 1 and job.jobsites_set.all().count() < 2:
+            final_json = json.dumps({'status': 0, 'error_message': "This is the only website of the schedule. "
+                                                                   "Delete the schedule instead."})
+            return HttpResponse(final_json)
+
         site.delete()
 
         final_json = json.dumps({'status': 1, 'error_message': "None"})
@@ -731,16 +864,21 @@ def remove_site(request):
 
 def add_website(request):
     try:
-        _, current_acl = _get_user_acl(request)
+        user_id, current_acl = _get_user_acl(request)
         if ACLManager.currentContextPermission(current_acl, 'scheduleBackups') == 0:
             return ACLManager.loadErrorJson('scheduleStatus', 0)
+        admin = Administrator.objects.get(pk=user_id)
 
         data = json.loads(request.body)
 
         job_id = data['id']
         website = data['website']
 
-        job = BackupJob.objects.get(pk=job_id)
+        # Both are needed: the schedule is one this user may manage, and the
+        # website that joins it is their own or one of their users'.
+        job = _managed_schedule(job_id, admin, current_acl)
+        if job is None or (current_acl['admin'] != 1 and not _owns_site(website, admin, current_acl)):
+            return ACLManager.loadErrorJson('scheduleStatus', 0)
 
         try:
             JobSites.objects.get(job=job, website=website)
