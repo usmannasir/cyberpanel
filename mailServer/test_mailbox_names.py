@@ -28,6 +28,17 @@ class NameTests(unittest.TestCase):
             self.assertIn('mailbox name', mailboxName.mailbox_name_problem(name), repr(name))
 
 
+    def test_a_new_mailbox_gets_a_name_the_mail_server_can_use(self):
+        for name in NAMES:
+            problem = mailboxName.new_mailbox_name_problem(name)
+            if set(name) & set('+=~'):
+                self.assertIn('mailbox name', problem, repr(name))
+            else:
+                self.assertIsNone(problem, repr(name))
+        for name in OTHERS:
+            self.assertIn('mailbox name', mailboxName.new_mailbox_name_problem(name), repr(name))
+
+
 class LimitTests(unittest.TestCase):
     def test_numbers_and_periods(self):
         self.assertEqual([0, 50, 50], [mailboxName.limit_count(value) for value in (0, 50, '50')])
@@ -135,6 +146,14 @@ class SavingTests(unittest.TestCase):
             answer, write, unused = self.form('SaveEmailLimitsNew', dict(data, **change))
             self.assertEqual(0, answer['status'], change)
             write.assert_not_called()
+
+    def test_the_creation_page_refuses_a_name_the_mail_server_can_not_use(self):
+        for name in ('user+shop', 'x=y', 'tilde~x', 'two words'):
+            answer, write, create = self.form('submitEmailCreation', {
+                'domain': 'example.com', 'username': name, 'passwordByPass': 'unit-test-only'})
+            self.assertEqual(0, answer['createEmailStatus'], name)
+            self.assertIn('mailbox name', answer['error_message'])
+            create.assert_not_called()
 
     def test_creation_with_and_without_a_limit(self):
         data = {'domain': 'example.com', 'username': 'Info', 'passwordByPass': 'unit-test-only'}

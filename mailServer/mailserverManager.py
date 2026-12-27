@@ -128,6 +128,10 @@ class MailServerManager(multi.Thread):
                 return ACLManager.loadErrorJson()
 
 
+            nameProblem = mailboxName.new_mailbox_name_problem(userName)
+            if nameProblem:
+                raise ValueError(nameProblem)
+
             ## Create email entry
 
             result = mailUtilities.createEmailAccount(domainName, userName.lower(), password)

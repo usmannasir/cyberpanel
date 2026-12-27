@@ -625,7 +625,9 @@ changing anything and leave one copy of each Python package in the panel.
   unchanged and still answer without the add-on.
 - Security, webmail: a message is now shown in a frame of its own that runs
   no scripts, and of its HTML only text, pictures and formatting are kept.
-  Links in a message open in a new tab.
+  Links in a message open in a new tab; a link to a place inside the same
+  message does nothing. The text of a message is shown in the browser's
+  standard font.
 - Security, staging: "Sync to Production" now runs WordPress and copies the
   files as the website's own user instead of with administrator rights. A
   sync stops with a message when one of its steps fails, for example
@@ -635,11 +637,12 @@ changing anything and leave one copy of each Python package in the panel.
 - Security, email: the panel checks the names of new mailboxes and the
   programs of "Pipe to program" forwardings, and no longer writes the mail
   server's files through a command line. A new mailbox name can have
-  letters, digits and `. _ - + = ~`, up to 64 characters; existing
-  mailboxes keep working. A program is entered as one line with its full
-  path, and each mailbox can have one program. Put a longer command into a
-  script and enter the path of the script. The list of mailboxes with their
-  sending limits also opens faster on websites with many mailboxes.
+  letters, digits and `. _ -`, up to 64 characters; existing mailboxes keep
+  working. A program is entered as one line with its full path and without
+  quotes, `$`, `;` or `|`, and each mailbox can have one program. Put any
+  other command into a script and enter the path of the script. The list of
+  mailboxes with their sending limits also opens faster on websites with
+  many mailboxes.
 - Security: the form for a domain alias takes only "on" or "off" for SSL,
   and every value of it is checked or passed on as plain text.
 - Security, API: the requests with which another CyberPanel server transfers
