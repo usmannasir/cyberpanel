@@ -280,9 +280,10 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual('1a2b3c4d', restic.saved(SAVED_BY_RESTIC))
         self.assertIsNone(restic.saved('Fatal: wrong password'))
 
-        # The same words the database step of Backup V2 gives rustic.
+        # The same words the database step of Backup V2 gives rustic. The
+        # archive is read in full whatever the repository holds (--force).
         rustic = mailArchive.Rustic('rclone:offsite:example.com')
-        self.assertEqual(['rustic', '-r', 'rclone:offsite:example.com', 'backup', '--stdin-filename',
+        self.assertEqual(['rustic', '-r', 'rclone:offsite:example.com', 'backup', '--force', '--stdin-filename',
                           'vmail-example.com.tar', '-', '--password', '', '--json'],
                          rustic.save('vmail-example.com.tar'))
         self.assertEqual(['rustic', '-r', 'rclone:offsite:example.com', 'dump',
@@ -844,13 +845,14 @@ repository, action, rest = words[1], words[2], words[3:]
 assert rest[-2:] == ['--password', ''] or rest[-3:] == ['--password', '', '--json'], words
 sys.stderr.write('[INFO] repository %%s\\n' %% repository)
 if action == 'backup':
-    assert rest[0] == '--stdin-filename' and rest[2] == '-' and rest[-1] == '--json', words
+    # Without --force the real program does not read an archive whose name an earlier snapshot holds.
+    assert rest[:2] == ['--force', '--stdin-filename'] and rest[3] == '-' and rest[-1] == '--json', words
     data = sys.stdin.buffer.read()
     snapshot = hashlib.sha256(data + os.urandom(8)).hexdigest()
     os.makedirs(os.path.join(repository, snapshot))
-    with open(os.path.join(repository, snapshot, rest[1]), 'wb') as handle:
+    with open(os.path.join(repository, snapshot, rest[2]), 'wb') as handle:
         handle.write(data)
-    print(json.dumps({'tree': 'cd' * 32, 'paths': [rest[1]], 'id': snapshot, 'summary': {'files_new': 1}}))
+    print(json.dumps({'tree': 'cd' * 32, 'paths': [rest[2]], 'id': snapshot, 'summary': {'files_new': 1}}))
 elif action == 'dump':
     snapshot, name = rest[0].split(':', 1)
     path = os.path.join(repository, snapshot, name)

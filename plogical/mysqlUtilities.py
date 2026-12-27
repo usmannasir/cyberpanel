@@ -484,7 +484,13 @@ class mysqlUtilities:
             else:
                 SHELL = True
 
-                command = f'mysqldump --defaults-file=/home/cyberpanel/.my.cnf -u {mysqluser} --host={mysqlhost} --port {mysqlport} --add-drop-table --allow-keywords --complete-insert --quote-names --skip-comments {shlex.quote(databaseName)} 2>/dev/null | sudo -u {externalApp} rustic -r {RusticRepoName} backup --stdin-filename {shlex.quote(databaseName + ".sql")} - --password "" --json 2>/dev/null'
+                # --force: rustic uses no parent and reads the whole dump. A dump
+                # that is piped in carries no size and no time. Against an
+                # earlier snapshot of the same name, which a backup that was cut
+                # off before its parts were joined leaves in the repository,
+                # rustic would count it as unmodified and keep that snapshot's
+                # content in place of the new dump.
+                command = f'mysqldump --defaults-file=/home/cyberpanel/.my.cnf -u {mysqluser} --host={mysqlhost} --port {mysqlport} --add-drop-table --allow-keywords --complete-insert --quote-names --skip-comments {shlex.quote(databaseName)} 2>/dev/null | sudo -u {externalApp} rustic -r {RusticRepoName} backup --force --stdin-filename {shlex.quote(databaseName + ".sql")} - --password "" --json 2>/dev/null'
 
                 if os.path.exists(ProcessUtilities.debugPath):
                     logging.CyberCPLogFileWriter.writeToFile(command)

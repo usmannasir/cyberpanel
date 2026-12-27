@@ -268,7 +268,14 @@ class Rustic(object):
         self.repository = repository
 
     def save(self, name):
-        return ['rustic', '-r', self.repository, 'backup', '--stdin-filename', name, '-', '--password', '', '--json']
+        # --force: rustic uses no parent and reads the whole archive. An
+        # archive that is piped in carries no size and no time. Against an
+        # earlier snapshot of the same name, which a backup that was cut off
+        # before its parts were joined leaves in the repository, rustic would
+        # count it as unmodified and keep that snapshot's content. restic
+        # reads what is piped in every time and needs no such word.
+        return ['rustic', '-r', self.repository, 'backup', '--force', '--stdin-filename', name, '-',
+                '--password', '', '--json']
 
     def dump(self, snapshot, name):
         return ['rustic', '-r', self.repository, 'dump', '%s:%s' % (snapshot, name), '--password', '']
