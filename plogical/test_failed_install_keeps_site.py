@@ -1,7 +1,6 @@
 """A failed or refused installation leaves the website it was started for as it was."""
 import os
 from pathlib import Path
-import stat
 import subprocess
 import sys
 import tempfile
@@ -280,20 +279,35 @@ class LogTests(InstallerCase):
         source = (ROOT / 'plogical' / 'applicationInstaller.py').read_text()
         self.assertNotIn('{self.extraArgs}', source)
 
-    def test_an_upgrade_takes_the_old_lines_out_and_keeps_the_rest(self):
-        log = Path(self.base, 'log')
+    def test_an_upgrade_blanks_the_old_arguments_and_keeps_the_rest(self):
+        log, other = Path(self.base, 'log'), Path(self.base, 'other')
         kept = b'[12.01.2026_10-00-00] first \xff\x00 line\n[12.01.2026_10-00-02] installWordPress - domain: a.test\n'
-        log.write_bytes(b"[x] installWordPress started with extraArgs: {'adminPassword': 'made-up-Secret-1'}\n" + kept
-                        + b"[x] DeployWordPress started with args: {'password': 'made-up-Secret-1'}\n")
+        secret = b"{'adminPassword': 'made-up-Secret-1'}"
+        log.write_bytes(b'[x] installWordPress started with extraArgs: ' + secret + b'\n' + kept
+                        + b'[x] DeployWordPress started with args: ' + secret)
         log.chmod(0o640)
-        self.assertTrue(remove_logged_arguments(str(log)))
-        self.assertEqual(kept, log.read_bytes())
-        self.assertEqual(0o640, stat.S_IMODE(log.stat().st_mode))
-        self.assertFalse(remove_logged_arguments(str(log)))
-        self.assertFalse(remove_logged_arguments(str(log) + '-missing'))
-        link = Path(self.base, 'link')
-        link.symlink_to(log)
-        self.assertFalse(remove_logged_arguments(str(link)))
+        other.write_bytes(b'DeployWordPress started with args: ' + secret + b'\r\n')
+        before = log.stat()
+        with log.open('ab') as panel:  # the panel has the log open while the upgrade cleans it
+            self.assertEqual(3, remove_logged_arguments((str(log), str(log) + '-missing', str(other))))
+            panel.write(b'\nwritten later\n')
+        stars = b'*' * len(secret)
+        self.assertEqual(b'[x] installWordPress started with extraArgs: ' + stars + b'\n' + kept
+                         + b'[x] DeployWordPress started with args: ' + stars + b'\nwritten later\n', log.read_bytes())
+        self.assertEqual(b'DeployWordPress started with args: ' + stars + b'\r\n', other.read_bytes())
+        self.assertEqual((before.st_ino, before.st_mode), (log.stat().st_ino, log.stat().st_mode))
+        self.assertEqual(0, remove_logged_arguments((str(log), str(other))))
+
+    def test_a_link_is_not_followed_and_the_other_log_is_still_cleaned(self):
+        target, log, link = Path(self.base, 'target'), Path(self.base, 'log'), Path(self.base, 'link')
+        line = b'DeployWordPress started with args: made-up-Secret-1\n'
+        target.write_bytes(line)
+        log.write_bytes(line)
+        link.symlink_to(target)
+        with self.assertRaises(RuntimeError):
+            remove_logged_arguments((str(link), str(log)))
+        self.assertEqual(line, target.read_bytes())
+        self.assertNotIn(b'Secret', log.read_bytes())
 
     def test_both_upgrades_run_it_and_can_not_fail_on_it(self):
         upgrader = (ROOT / 'plogical' / 'upgrade.py').read_text()

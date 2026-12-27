@@ -2497,16 +2497,16 @@ $cfg['Servers'][$i]['LogoutURL'] = 'phpmyadminsignin.php?logout';
 
     @staticmethod
     def removeLoggedPasswords():
-        """Take the WordPress administrator passwords of earlier installations out of the panel log.
+        """Take the WordPress administrator passwords of earlier installations out of the panel logs.
 
         A failure is reported and never stops the upgrade.
         """
         try:
             from plogical.panelLogCleanup import remove_logged_arguments
             if remove_logged_arguments():
-                Upgrade.stdOut('Removed the arguments of earlier WordPress installations from the panel log.', 0)
+                Upgrade.stdOut('Blanked the arguments of earlier WordPress installations in the panel logs.', 0)
         except Exception as error:
-            Upgrade.warn('The panel log was not cleaned of earlier WordPress installation arguments: ' + str(error))
+            Upgrade.warn('The panel logs were not cleaned of earlier WordPress installation arguments: ' + str(error))
 
     @staticmethod
     def reportN8NSites():
