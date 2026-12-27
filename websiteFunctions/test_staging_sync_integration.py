@@ -17,6 +17,9 @@ import unittest
 import uuid
 from websiteFunctions.stagingSync import StagingSync
 
+# The fixtures belong to an ordinary account, as a website's files do; WordPress runs as it.
+SITE_USER = os.environ.get('SITE_USER', 'nobody')
+
 
 @unittest.skipUnless(os.environ.get('CYBERPANEL_SYNC_INTEGRATION') == '1', 'opt-in MariaDB/WordPress integration')
 class WordPressSyncIntegration(unittest.TestCase):
@@ -26,6 +29,10 @@ class WordPressSyncIntegration(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix='cyberpanel-sync-qa-')
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
+        self.root.chmod(0o711)
+        self.work = self.root / 'work'
+        self.work.mkdir()
+        self.work.chmod(0o711)
         self.source, self.target = self.root / 'stage', self.root / 'live'
         self.db_prefix = 'cpsync_' + uuid.uuid4().hex[:12]
         self.db_user = self.db_prefix
@@ -33,8 +40,11 @@ class WordPressSyncIntegration(unittest.TestCase):
         self.sql("CREATE USER '%s'@'localhost' IDENTIFIED BY '%s'" % (self.db_user, password))
         self.addCleanup(self.sql, "DROP USER IF EXISTS '%s'@'localhost'" % self.db_user)
         self.source.mkdir()
+        self.target.mkdir()
+        for folder in (self.source, self.target):
+            shutil.chown(folder, SITE_USER)
         self.wp(self.source, 'core', 'download', '--quiet')
-        shutil.copytree(self.source, self.target)
+        self.site('cp -R -- %s/. %s/' % (self.source, self.target))
         for path, suffix, url in ((self.source, 'stage', 'http://stage.example'),
                                   (self.target, 'live', 'https://live.example')):
             database = self.db_prefix + '_' + suffix
@@ -52,15 +62,25 @@ class WordPressSyncIntegration(unittest.TestCase):
         (self.target / '.htaccess').write_text('production rewrite rules')
         (self.source / '.htaccess').write_text('staging rewrite rules')
         (self.target / 'wp-content' / 'live-only.txt').write_text('keep unless replacing')
+        for path in (self.source, self.target):
+            self.assertEqual('', subprocess.check_output(['chown', '-R', SITE_USER + ':', str(path)]).decode())
         self.status = []
 
     def sql(self, query):
         subprocess.run(['mariadb', '-e', query], check=True, capture_output=True)
 
     def wp(self, path, *args):
-        return subprocess.check_output([self.php, "-d", "memory_limit=512M", self.cli, '--allow-root', '--skip-plugins',
-                                        '--skip-themes', '--path=' + str(path), *args],
-                                       stderr=subprocess.PIPE, text=True).strip()
+        succeeded, output = self.site(' '.join(shlex.quote(str(word)) for word in (
+            self.php, '-d', 'memory_limit=512M', self.cli, '--skip-plugins', '--skip-themes',
+            '--path=' + str(path)) + args), False)
+        self.assertEqual(1, succeeded, output)
+        return output.strip()
+
+    def site(self, command, withErrors=True):
+        done = subprocess.run(['sudo', '-u', SITE_USER, 'env', 'HOME=/tmp', 'sh', '-c', command],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT if withErrors else subprocess.DEVNULL, cwd='/')
+        return (1 if done.returncode == 0 else 0), done.stdout.decode('utf-8', 'replace')
 
     def runner(self, command, **kwargs):
         from plogical.processUtilities import ProcessUtilities
@@ -68,7 +88,8 @@ class WordPressSyncIntegration(unittest.TestCase):
 
     def worker(self, runner=None):
         return StagingSync(runner or self.runner, self.status.append,
-                           str(self.root / 'private-backups'), self.cli, lock_root=str(self.root))
+                           str(self.root / 'private-backups'), self.cli, lock_root=str(self.root),
+                           site=self.site, user=SITE_USER, work_root=str(self.work))
 
     def test_full_sync_and_restore_preserve_urls_and_configuration(self):
         old_config = (self.target / 'wp-config.php').read_bytes()
@@ -86,11 +107,18 @@ class WordPressSyncIntegration(unittest.TestCase):
         self.assertEqual(0o700, backup.stat().st_mode & 0o777)
         self.assertEqual(0o600, (backup / 'production.sql').stat().st_mode & 0o777)
         self.assertEqual([], list(self.target.rglob('*.sql')))
-        self.wp(self.target, 'db', 'import', str(backup / 'production.sql'))
+        for path in self.target.rglob('*'):
+            self.assertEqual(SITE_USER, path.owner(), path)
+        self.assertEqual([], list(self.work.iterdir()))
+        restored = self.root / 'restore.sql'
+        shutil.copy(str(backup / 'production.sql'), str(restored))
+        shutil.chown(restored, SITE_USER)
+        self.wp(self.target, 'db', 'import', str(restored))
         shutil.rmtree(self.target)
         self.target.mkdir()
         with tarfile.open(backup / 'production.tar.gz') as archive:
             archive.extractall(self.target)
+        subprocess.check_call(['chown', '-R', SITE_USER + ':', str(self.target)])
         self.assertEqual('live', self.wp(self.target, 'option', 'get', 'sync_fixture'))
         self.assertEqual('https://live.example', self.wp(self.target, 'option', 'get', 'home'))
         self.assertEqual('live', (self.target / 'wp-content' / 'fixture.txt').read_text())
