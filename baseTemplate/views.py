@@ -717,7 +717,7 @@ def runonboarding(request):
             tempStatusPath = status_file.name
         os.chmod(tempStatusPath, 0o600)
 
-        command = shlex.join([
+        command = ' '.join(shlex.quote(part) for part in [
             '/usr/local/CyberCP/bin/python',
             '/usr/local/CyberCP/plogical/virtualHostUtilities.py',
             'OnBoardingHostName',
@@ -1476,7 +1476,7 @@ def blockIPAddress(request):
             # Verify firewalld is active using subprocess for better security
             import subprocess
             firewalld_check = subprocess.run(['systemctl', 'is-active', 'firewalld'], 
-                                           capture_output=True, text=True, timeout=10)
+                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=10)
             if not (firewalld_check.returncode == 0 and 'active' in firewalld_check.stdout):
                 return HttpResponse(json.dumps({
                     'status': 0,
@@ -1503,11 +1503,11 @@ def blockIPAddress(request):
             add_rule_cmd = ['firewall-cmd', '--permanent', '--add-rich-rule', rich_rule]
             
             # Execute the add rule command
-            result = subprocess.run(add_rule_cmd, capture_output=True, text=True, timeout=30)
+            result = subprocess.run(add_rule_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=30)
             if result.returncode == 0:
                 # Reload firewall rules
                 reload_cmd = ['firewall-cmd', '--reload']
-                reload_result = subprocess.run(reload_cmd, capture_output=True, text=True, timeout=30)
+                reload_result = subprocess.run(reload_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=30)
                 if reload_result.returncode == 0:
                     success = True
                 else:
@@ -1566,8 +1566,8 @@ def getSSHUserActivity(request):
         try:
             result = subprocess.run(
                 ['ps', '-u', user, '-o', 'pid,ppid,tty,time,cmd', '--no-headers'],
-                capture_output=True,
-                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 encoding='utf-8',
                 errors='replace',
                 timeout=10,
@@ -1644,8 +1644,8 @@ def getSSHUserActivity(request):
             try:
                 result = subprocess.run(
                     ['du', '-sh', '--', shell_home],
-                    capture_output=True,
-                    text=True,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
                     encoding='utf-8',
                     errors='replace',
                     timeout=15,
@@ -1679,8 +1679,8 @@ def getSSHUserActivity(request):
         try:
             result = subprocess.run(
                 ['w', '-h', user],
-                capture_output=True,
-                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 encoding='utf-8',
                 errors='replace',
                 timeout=10,

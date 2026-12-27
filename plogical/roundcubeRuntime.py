@@ -38,6 +38,14 @@ USER = 'cp-roundcube'
 MAX_ARCHIVE = 32 * 1024 * 1024
 
 
+def remove_file(path):
+    """Path.unlink(missing_ok=True), which Python 3.6 (AlmaLinux 8) does not have."""
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        pass
+
+
 def write_atomic(path, content, mode=0o644):
     path = Path(path)
     fd, temporary = tempfile.mkstemp(prefix='.' + path.name, dir=str(path.parent))
@@ -297,7 +305,7 @@ def backup_database(database, identity):
             return backup
         except Exception:
             if backup is not None:
-                backup.unlink(missing_ok=True)
+                remove_file(backup)
             raise
         finally:
             if descriptor is not None:
@@ -342,7 +350,7 @@ def install():
         (candidate / 'config' / 'config.inc.php').chmod(0o640)
         # Only the two front controllers are exposed by the gateway.
         shutil.rmtree(candidate / 'installer', ignore_errors=True)
-        (candidate / 'public_html' / 'installer.php').unlink(missing_ok=True)
+        remove_file(candidate / 'public_html' / 'installer.php')
         db = DATA / 'roundcube.sqlite'
         old_target = (ROOT / 'current').resolve() if (ROOT / 'current').exists() else None
         replacing_same_release = old_target == release.resolve()
@@ -355,7 +363,7 @@ def install():
         for path in (CONFIG / 'fpm.conf', UNIT):
             preserved_config[path] = path.read_text() if path.exists() else None
         try:
-            ENABLED.unlink(missing_ok=True)
+            remove_file(ENABLED)
             if old_target is not None:
                 run(['systemctl', 'stop', SERVICE])
             else:
@@ -381,7 +389,7 @@ def install():
             run(['runuser', '-u', USER, '--', cli, str(release / 'bin' / 'updatedb.sh'),
                  '--dir', str(release / 'SQL'), '--package', 'roundcube'])
             link = ROOT / '.current'
-            link.unlink(missing_ok=True)
+            remove_file(link)
             link.symlink_to(release)
             os.replace(link, ROOT / 'current')
             write_atomic(CONFIG / 'fpm.conf', pool_config())
@@ -394,7 +402,7 @@ def install():
             write_atomic(ENABLED, VERSION + '\n')
             status('ready', 'Roundcube is ready. Integrated webmail remains available.')
         except Exception:
-            ENABLED.unlink(missing_ok=True)
+            remove_file(ENABLED)
             subprocess.run(['systemctl', 'stop', SERVICE], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if service_enable_attempted and not was_enabled:
                 # enable --now can register the unit even when starting fails.
@@ -405,11 +413,11 @@ def install():
                 saved_database = backup.read_bytes()
                 with runtime_identity(identity):
                     for suffix in ('-wal', '-shm'):
-                        Path(str(db) + suffix).unlink(missing_ok=True)
+                        remove_file(Path(str(db) + suffix))
                     db.write_bytes(saved_database)
             for path, content in preserved_config.items():
                 if content is None:
-                    path.unlink(missing_ok=True)
+                    remove_file(path)
                 else:
                     write_atomic(path, content)
             subprocess.run(['systemctl', 'daemon-reload'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -420,7 +428,7 @@ def install():
                         shutil.rmtree(release)
                     previous.rename(release)
                 link = ROOT / '.current'
-                link.unlink(missing_ok=True)
+                remove_file(link)
                 link.symlink_to(old_target)
                 os.replace(link, ROOT / 'current')
                 if was_enabled:
@@ -445,7 +453,7 @@ def main():
             if sys.argv[1] == 'install':
                 install()
             elif sys.argv[1] == 'disable':
-                ENABLED.unlink(missing_ok=True)
+                remove_file(ENABLED)
                 run(['systemctl', 'disable', '--now', SERVICE])
                 status('disabled', 'Roundcube is disabled. Contacts and preferences are retained.')
             else:
