@@ -14,7 +14,7 @@ from loginSystem.views import loadLoginPage
 from plogical.Backupsv2 import CPBackupsV2
 from plogical.CyberCPLogFileWriter import CyberCPLogFileWriter as logging
 from plogical.acl import ACLManager
-from plogical.premiumEntitlements import premium_entitlement_required
+from plogical.premiumEntitlements import entitlement_remembered, premium_entitlement_required
 from plogical.backupV2Repository import listed_snapshots, repository_names
 from plogical.httpProc import httpProc
 from plogical.processUtilities import ProcessUtilities as pu
@@ -997,9 +997,20 @@ def CreateV2BackupButton(request):
         json_data = json.dumps(data_ret)
         return HttpResponse(json_data)
 
+# The Backup V2 pages ask for the progress of a job every second. The add-on,
+# once confirmed, is taken as active by this request for an hour.
+V2_PROGRESS_ADDON_SECONDS = 3600
+
+
 def CreateV2BackupStatus(request):
     try:
         userID = request.session['userID']
+        if not entitlement_remembered(request, 'all', V2_PROGRESS_ADDON_SECONDS, 'backupV2AddonConfirmed'):
+            # "abort" ends the page's questions; a job that is running goes on.
+            return HttpResponse(json.dumps({
+                'status': 0, 'abort': 1, 'installStatus': 0, 'installationProgress': "0",
+                'error_message': 'An active Backup V2 entitlement is required to see the progress of a job. '
+                                 'A job that is already running goes on.'}))
         bm = BackupManager()
         return bm.CreateV2BackupStatus(userID, json.loads(request.body))
     except KeyError:

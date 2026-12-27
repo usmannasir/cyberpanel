@@ -531,6 +531,30 @@ class ProcessUtilities(multi.Thread):
             return 0
 
     @staticmethod
+    def outputWithStatus(command, user):
+        """Run one command as another account. Returns (1 or 0, its output).
+
+        1 only when the command exited with status 0, also through the
+        privileged helper, whose own answer does not carry the exit status
+        (plogical/commandStatus.py). A command too long for the helper to
+        take together with the request for its status is not run: (0, None).
+        """
+        try:
+            if getpass.getuser() == 'root':
+                result = ProcessUtilities.outputExecutioner(command, user, True, None, True)
+                if not result:
+                    return 0, ''
+                return (1 if result[0] == 1 else 0), result[1] or ''
+            if not commandStatus.request_fits(user, command):
+                logging.writeToFile('A command is too long to report its exit status and was not run. [outputWithStatus]')
+                return 0, None
+            exitCode, output = ProcessUtilities.sendCommand(command, user, status=True)
+            return (1 if exitCode == 0 else 0), output or ''
+        except BaseException as msg:
+            logging.writeToFile(str(msg) + " [outputWithStatus]")
+            return 0, str(msg)
+
+    @staticmethod
     def outputExecutioner(command, user=None, shell = None, dir = None, retRequired = None, okStatuses = (0,)):
         """okStatuses: the exit statuses that count as success with retRequired,
         for commands whose normal exit is not always 0 (tar 1 when a file

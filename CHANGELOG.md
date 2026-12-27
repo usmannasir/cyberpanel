@@ -570,6 +570,59 @@ changing anything and leave one copy of each Python package in the panel.
   with a current version of the backup program (rustic). Current rustic
   versions describe their snapshots in a different layout, which the page
   could not read, so there was nothing to choose a restore from.
+- Security, Backup V2: the two backup programs (rustic and rclone) were
+  installed in whatever version was newest on that day, and the downloaded
+  files were not checked. The panel now installs one fixed version of each
+  (rustic 0.12.0 and rclone 1.76.1, for x86_64 and aarch64) from the
+  projects' own release sites. A download is used only when it has the
+  size and the SHA-256 checksum that the project published for that
+  release, and when the program in it starts on the server and names that
+  version. A download that fails or is refused leaves the programs on the
+  server as they were. A backup that stops at its first checks, because a
+  missing backup program could not be installed or because the server has
+  too little free disk space, now ends as failed and gives that reason;
+  before, such a backup never reached an end on the page. A program that is
+  already installed and starts is
+  left as it is, whatever its version: the update replaces no backup
+  program, and existing backups go on being read and written by the
+  program the server already has. Earlier versions left the rustic program
+  file with the owner that its release archive names instead of root; at
+  the next Backup V2 job after the update the panel gives an installed
+  rustic or rclone file that is not root's to root, without changing the
+  program.
+  `/usr/local/CyberCP/bin/python /usr/local/CyberCP/plogical/backupV2Programs.py status`
+  shows what is installed, and the same command with `install --replace`
+  in place of `status`, run as root, puts the fixed versions in place.
+- Backup V2: a restore added one more SOA record to the website's DNS
+  zone whenever the zone had changed since the backup was made, because
+  the SOA record in the backup then carries another serial number than the
+  zone's own. A restore now leaves the zone with one SOA record:
+  the zone keeps its own, and the one in the backup is taken only when the
+  zone has none. Extra SOA records that earlier restores left in a
+  website's zone are removed by the next Backup V2 restore of that
+  website; the one with the highest serial stays. The update itself
+  changes no zone.
+- Backup V2: a restore started from the restore page was reported as
+  completed also when the backup program had failed, for example because
+  the backup storage could not be reached or the chosen folder was not in
+  the snapshot. When it restores files and when it reads the settings file
+  of the snapshot, the panel now learns how the backup program ended,
+  reports a failed restore as failed and gives the reason the backup
+  program printed (for storage reached through rclone also the last error
+  rclone reported). A restore no longer goes on when the
+  settings file of its snapshot could not be read; before, a settings file
+  that an earlier restore had left in the website's folder was used in its
+  place. A path whose restore command is too long for the panel to learn
+  its result is not restored, and the page says so. A failed restore does
+  not start the clean-up that removes the snapshots of a failed backup.
+- Backup V2: the request with which the pages show the progress of a
+  backup or restore now asks for the paid add-on, like the other Backup V2
+  requests. A confirmed add-on is remembered in the signed-in session for
+  one hour, so the page does not ask the licence service every second.
+  Without the add-on the request answers that an active Backup V2
+  entitlement is required; a job that is already running goes on. The
+  requests that delete a schedule and remove stored storage settings are
+  unchanged and still answer without the add-on.
 
 ## v3.0.21 (build 21) — 2026-11-25
 

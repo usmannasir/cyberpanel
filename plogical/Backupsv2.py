@@ -31,6 +31,7 @@ from plogical.backupV2Repository import (
     restore_target,
     rustic_repository,
     snapshot_id,
+    soa_to_keep,
     website_exclude_arguments,
 )
 from plogical.gdriveRefresh import custom_client, legacy_access_token, update_legacy_remote_as_user
@@ -253,16 +254,19 @@ class CPBackupsV2(multi.Thread):
             file.close()
 
             ### if backup failed, we need to prune snapshots as they are not needed.
+            # Only the snapshots this run made are removed. A run that made
+            # none, such as a restore, would name none: the command is not run.
 
-            snapshots = ''
-            for snapshot in self.snapshots:
-                snapshots = f'{snapshots} {snapshot}'
+            if self.snapshots:
+                snapshots = ''
+                for snapshot in self.snapshots:
+                    snapshots = f'{snapshots} {snapshot}'
 
-            command = f'rustic -r {self.repo} forget {snapshots}  --password ""'
-            result = ProcessUtilities.outputExecutioner(command, self.website.externalApp, True)
+                command = f'rustic -r {self.repo} forget {snapshots}  --password ""'
+                result = ProcessUtilities.outputExecutioner(command, self.website.externalApp, True)
 
-            if os.path.exists(ProcessUtilities.debugPath):
-                logging.CyberCPLogFileWriter.writeToFile(result)
+                if os.path.exists(ProcessUtilities.debugPath):
+                    logging.CyberCPLogFileWriter.writeToFile(result)
 
         elif status == CPBackupsV2.COMPLETED:
             self.website.BackupLock = 0
@@ -375,6 +379,11 @@ class CPBackupsV2(multi.Thread):
         from plogical.mysqlUtilities import mysqlUtilities
         self.website = Websites.objects.get(domain=self.data['domain'])
 
+        # A backup that stops at its first checks (too little free disk space,
+        # a backup program that could not be installed) is reported like any
+        # other failure, which clears the dumps in this working directory.
+        self.FinalPathRuctic = f"{self.data['BasePath']}/{self.website.domain}"
+
         ## Base path is basically the path set by user where all the backups will be housed
 
         if not os.path.exists(self.data['BasePath']):
@@ -415,7 +424,8 @@ class CPBackupsV2(multi.Thread):
                 statusRes, message = self.InstallRustic()
 
                 if statusRes == 0:
-                    self.UpdateStatus(f'Failed to install Rustic, error: {message}', CPBackupsV2.FAILED)
+                    self.UpdateStatus(f'Failed to install Rustic, error: {CPBackupsV2.StatusText(message)}',
+                                      CPBackupsV2.FAILED)
                     return 0
 
                 # = Backupsv2(website=self.website, fileName='backup-' + self.data['domain'] + "-" + time.strftime("%m.%d.%Y_%H-%M-%S"), status=CPBackupsV2.RUNNING, BasePath=self.data['BasePath'])
@@ -802,6 +812,62 @@ class CPBackupsV2(multi.Thread):
         """
         return str(text).replace('[', '(').replace(']', ')').replace(',', ';')
 
+    @staticmethod
+    def FailureText(what, output):
+        """One status line for a step whose program ended with an error.
+
+        `output` is what the program printed, or None when the command was
+        not run because it is too long for the panel to learn its result.
+        rustic gives its reason under a line "Message:" and ends with advice
+        and a note on backtraces: that reason is given, and with it the last
+        error rclone reported for the storage. Of any other output the last
+        lines are given.
+        """
+        if output is None:
+            return '%s: the command for it is too long for the panel to run it and learn its result.' % what
+        lines = [''.join(char if char.isprintable() else '?' for char in line.strip())
+                 for line in str(output).splitlines()]
+        said = []
+        if 'Message:' in lines:
+            for line in lines[lines.index('Message:') + 1:]:
+                if line:
+                    said.append(line)
+                elif said:
+                    break
+            said = said[:3]
+            storage = [line[line.index(mark):] for line in lines if 'rclone output:' in line
+                       for mark in ('CRITICAL', 'ERROR') if mark in line]
+            said += storage[-1:]
+        if not said:
+            said = [line for line in lines if line][-3:]
+        reason = ' | '.join(line if len(line) <= 300 else line[:300] + ' ...' for line in said)
+        if len(reason) > 600:
+            reason = reason[:600] + ' ...'
+        if not reason:
+            return '%s: the backup program ended with an error and gave no reason.' % what
+        return CPBackupsV2.StatusText('%s. The backup program said: %s' % (what, reason))
+
+    @staticmethod
+    def KeepOneSOA(zone):
+        """Leave a DNS zone with at most one SOA record; return whether it has one.
+
+        Restores of earlier versions added the SOA record of the backup next
+        to the zone's own when the zone had changed since the backup was
+        made. Of several the one with the highest serial stays,
+        the others are removed, and the serial is raised once so that
+        secondary name servers take the zone again.
+        """
+        from dns.models import Records
+        from plogical.dnsUtilities import DNS
+        records = list(Records.objects.filter(domainOwner=zone, type='SOA').order_by('id'))
+        if len(records) > 1:
+            keep = soa_to_keep([(record.id, record.content) for record in records])
+            for record in records:
+                if record.id != keep:
+                    record.delete()
+            DNS.incrementSOASerial(zone)
+        return len(records) > 0
+
     #### Resote Functions
 
     def RestoreConfig(self):
@@ -813,13 +879,22 @@ class CPBackupsV2(multi.Thread):
             RestoreConfigPath = f'/home/{self.website.domain}/'
             snapshot = snapshot_id(self.data["snapshotid"])
 
-            command = f'rustic -r {self.repo} restore {snapshot}:{ConfigPath} {RestoreConfigPath} --password ""  2>/dev/null'
-            result = ProcessUtilities.outputExecutioner(command, self.website.externalApp, True)
+            command = f'rustic -r {self.repo} restore {snapshot}:{ConfigPath} {RestoreConfigPath} --password ""  2>&1'
+            restored, said = ProcessUtilities.outputWithStatus(command, self.website.externalApp)
+
+            # Nothing is changed without the settings file of this snapshot: a
+            # file that an earlier restore left in the website's home is not it.
+            if restored != 1:
+                return 0, CPBackupsV2.FailureText(
+                    'The settings file of this snapshot could not be read from the backup storage', said)
 
             # The file was just restored into the site's own home, a directory its
             # user controls: read it as that user, never with privilege.
-            ConfigContent = json.loads(ProcessUtilities.outputExecutioner(
-                f'cat /home/{self.website.domain}/config.json', self.website.externalApp).rstrip('\n'))
+            try:
+                ConfigContent = json.loads(ProcessUtilities.outputExecutioner(
+                    f'cat /home/{self.website.domain}/config.json', self.website.externalApp).rstrip('\n'))
+            except ValueError:
+                return 0, 'The settings file of this snapshot is not a readable settings file.'
 
             ### ACL Creation code
 
@@ -854,11 +929,22 @@ class CPBackupsV2(multi.Thread):
                 zone = Domains.objects.get(name=self.website.domain)
                 from plogical.dnsUtilities import DNS
 
+                # A zone has one SOA record. Its content carries the zone's
+                # serial, so once the zone has changed, the one in the backup
+                # is no longer the same text as the zone's own, and a restore
+                # added it as one more. The zone keeps its own; the backup's
+                # is taken only by a zone that has none.
+                zoneHasSOA = CPBackupsV2.KeepOneSOA(zone)
+
                 for record in ConfigContent['DNSRecords']:
                     # The configuration comes out of the customer's own backup:
                     # it may only name records of this website's own zone.
                     if not own_dns_name(record['name'], self.website.domain):
                         continue
+                    if record['type'] == 'SOA':
+                        if zoneHasSOA:
+                            continue
+                        zoneHasSOA = True
                     DNS.createDNSRecord(zone, record['name'], record['type'], record['content'], 0, record['ttl'])
             except BaseException as msg:
                 self.UpdateStatus(f'Error in RestoreConfig while restoring dns config. Error: {str(msg)}',
@@ -1057,7 +1143,8 @@ class CPBackupsV2(multi.Thread):
                         self.website.externalApp, snapshot)
                     if restoreStatus == 0:
                         self.UpdateStatus(
-                            'Failed to restore the database.',
+                            'Failed to restore the database: the backup program could not read it from this '
+                            'snapshot or the database server did not take it. See the CyberPanel main log.',
                             CPBackupsV2.FAILED)
                         return 0
                     if restoreStatus == 2:
@@ -1094,17 +1181,19 @@ class CPBackupsV2(multi.Thread):
 
                 else:
 
+                    # The result is the backup program's own exit status, also
+                    # in a restore started from a page.
                     command = restore_command(self.repo, snapshot, restoreValue)
-                    restoreStatus, result = ProcessUtilities.outputExecutioner(
-                        command, self.website.externalApp, True, None, True)
+                    restoreStatus, result = ProcessUtilities.outputWithStatus(command, self.website.externalApp)
 
                     if os.path.exists(ProcessUtilities.debugPath):
-                        logging.CyberCPLogFileWriter.writeToFile(result)
+                        logging.CyberCPLogFileWriter.writeToFile(str(result))
 
-                    if restoreStatus == 0:
-                        self.UpdateStatus(
-                            'Failed to restore the selected path.',
-                            CPBackupsV2.FAILED)
+                    if restoreStatus != 1:
+                        reason = CPBackupsV2.FailureText('Failed to restore the selected path', result)
+                        if result is None:
+                            reason += ' Restore a folder above it.'
+                        self.UpdateStatus(reason, CPBackupsV2.FAILED)
                         return 0
 
                 self.UpdateStatus('Completed', CPBackupsV2.COMPLETED)
@@ -1364,55 +1453,23 @@ class CPBackupsV2(multi.Thread):
     #     return 1
 
     def InstallRustic(self):
+        """Make sure rustic and rclone are installed. Returns (1, None), or (0, why not).
+
+        Programs that are in place as files of root are left as they are.
+        Otherwise plogical/backupV2Programs.py is run: it installs a missing
+        program in one fixed version, used only when the downloaded file has
+        the checksum the project published for it, and gives an installed
+        program's file to root without changing the program. The installer
+        runs with privilege and takes nothing from the request.
+        """
         try:
+            from plogical import backupV2Programs
 
-            if not os.path.exists(CPBackupsV2.RUSTIC_PATH):
+            if backupV2Programs.present():
+                return 1, None
 
-                ### also install rclone
-
-                command = 'curl https://rclone.org/install.sh | sudo bash'
-                ProcessUtilities.executioner(command, None, True)
-
-
-
-                url = "https://api.github.com/repos/rustic-rs/rustic/releases/latest"
-                response = requests.get(url)
-
-                if response.status_code == 200:
-                    data = response.json()
-                    version = data['tag_name']
-                    name = data['name']
-                else:
-                    return 0, str(response.content)
-
-                # sudo mv filename /usr/bin/
-                from plogical.acl import ACLManager
-
-                if ACLManager.ISARM():
-                    command = 'wget -P /home/rustic https://github.com/rustic-rs/rustic/releases/download/%s/rustic-%s-aarch64-unknown-linux-gnu.tar.gz' % (
-                        version, version)
-                    ProcessUtilities.executioner(command)
-
-                    command = 'tar xzf /home/rustic/rustic-%s-aarch64-unknown-linux-gnu.tar.gz -C /home/rustic//' % (
-                        version)
-                    ProcessUtilities.executioner(command)
-
-                else:
-                    command = 'wget -P /home/rustic https://github.com/rustic-rs/rustic/releases/download/%s/rustic-%s-x86_64-unknown-linux-musl.tar.gz' % (
-                version, version)
-                    ProcessUtilities.executioner(command)
-
-                    command = 'tar xzf /home/rustic/rustic-%s-x86_64-unknown-linux-musl.tar.gz -C /home/rustic//' % (
-                        version)
-                    ProcessUtilities.executioner(command)
-
-                command = 'sudo mv /home/rustic/rustic /usr/bin/'
-                ProcessUtilities.executioner(command)
-
-                command = 'rm -rf /home/rustic'
-                ProcessUtilities.executioner(command)
-
-            return 1, None
+            output = ProcessUtilities.outputExecutioner(backupV2Programs.install_command())
+            return backupV2Programs.read_outcome(output)
 
         except BaseException as msg:
             print('Error: %s' % msg)

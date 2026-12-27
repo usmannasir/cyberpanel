@@ -105,10 +105,29 @@ def restore_target(path, domain):
 def restore_command(repository, snapshot, path):
     """The rustic command restoring one checked path of one snapshot in place.
 
-    `repository` is the value returned by rustic_repository().
+    `repository` is the value returned by rustic_repository(). What rustic
+    reports comes with its output: it is the reason given when a restore fails.
     """
-    return 'rustic -r %s restore %s %s --password ""  2>/dev/null' % (
+    return 'rustic -r %s restore %s %s --password ""  2>&1' % (
         repository, shlex.quote('%s:%s' % (snapshot_id(snapshot), path)), shlex.quote(path))
+
+
+def soa_serial(content):
+    """The serial in the content of an SOA record, or -1 when it has none."""
+    try:
+        serial = int(str(content).split()[2])
+    except (IndexError, ValueError):
+        return -1
+    return serial if serial >= 0 else -1
+
+
+def soa_to_keep(records):
+    """Which of a zone's SOA records stays when it has more than one.
+
+    `records` are (id, content) pairs. The one with the highest serial stays,
+    so that the zone's serial never goes back; of equal ones, the oldest.
+    """
+    return max(records, key=lambda record: (soa_serial(record[1]), -record[0]))[0]
 
 
 def mailbox_name(name):
