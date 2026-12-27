@@ -30,6 +30,7 @@ from database_consumers import (
     dovecot_connect_line,
 )
 from env_generator import DatabaseConfigError, build_database_config, rewrite_application_identity, require_fresh_application_installation
+from plogical.fstabQuota import RootQuota
 from plogical.legacyWebmail import legacy_data_permission_commands
 from plogical.olsHtaccessReload import merge_defaults, migrate_cron
 
@@ -229,13 +230,7 @@ class preFlightsChecks:
                     mResult = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, shell=True)
 
                 if mResult.returncode != 0:
-                    fstab_path = '/etc/fstab'
-                    backup_path = fstab_path + '.bak'
-                    if os.path.exists(fstab_path):
-                        os.remove(fstab_path)
-                    shutil.copy(backup_path, fstab_path)
-
-                    preFlightsChecks.stdOut("Re-mount failed, restoring original FSTab and existing quota setup.")
+                    self.restore_fstab()
                     return 0
 
 
@@ -278,13 +273,7 @@ class preFlightsChecks:
                                              universal_newlines=True, shell=True)
 
                 if mResult.returncode != 0:
-                    fstab_path = '/etc/fstab'
-                    backup_path = fstab_path + '.bak'
-                    if os.path.exists(fstab_path):
-                        os.remove(fstab_path)
-                    shutil.copy(backup_path, fstab_path)
-
-                    preFlightsChecks.stdOut("Re-mount failed, restoring original FSTab and existing quota setup.")
+                    self.restore_fstab()
                     return 0
 
                 command = 'quotacheck -ugm /'
@@ -306,65 +295,24 @@ class preFlightsChecks:
             logging.InstallLog.writeToFile("[ERROR] installQuota. " + str(msg))
 
     def edit_fstab(self,mount_point, options_to_add):
-
         try:
-            retValue = 1
-            # Backup the original fstab file
-            fstab_path = '/etc/fstab'
-            backup_path = fstab_path + '.bak'
-
-            rData = open(fstab_path, 'r').read()
-
-            if rData.find('xfs') > -1:
-                options_to_add = 'uquota'
-            else:
-                options_to_add = 'usrquota,grpquota'
-
-            if not os.path.exists(backup_path):
-                shutil.copy(fstab_path, backup_path)
-
-            # Read the fstab file
-            with open(fstab_path, 'r') as file:
-                lines = file.readlines()
-
-            # Modify the appropriate line
-            WriteToFile = open(fstab_path, 'w')
-            for i, line in enumerate(lines):
-
-                if line.find('\t') > -1:
-                    parts = line.split('\t')
-                else:
-                    parts = line.split(' ')
-
-                print(parts)
-                try:
-                    if parts[1] == '/' and parts[3].find(options_to_add) == -1 and len(parts[3]) > 4:
-
-                        parts[3] = f'{parts[3]},{options_to_add}'
-                        tempParts = [item for item in parts if item.strip()]
-                        finalString = '\t'.join(tempParts)
-                        print(finalString)
-                        WriteToFile.write(finalString)
-
-                    elif parts[1] == '/':
-
-                        for ii, p in enumerate(parts):
-                            if p.find('defaults') > -1 or p.find('discard') > -1 or p.find('errors=') > -1:
-                                parts[ii] = f'{parts[ii]},{options_to_add}'
-                                tempParts = [item for item in parts if item.strip()]
-                                finalString = '\t'.join(tempParts)
-                                print(finalString)
-                                WriteToFile.write(finalString)
-                    else:
-                        WriteToFile.write(line)
-                except:
-                    WriteToFile.write(line)
-
-            WriteToFile.close()
-
-            return retValue
-        except:
+            self.rootQuota = RootQuota()
+            self.rootQuota.add()
+            return 1
+        except Exception as error:
+            preFlightsChecks.stdOut('/etc/fstab was not changed: %s' % error)
             return 0
+
+    def restore_fstab(self):
+        """Take back the quota options of this run, and nothing else, when quotas cannot be turned on."""
+        try:
+            taken_back = self.rootQuota.take_back()
+        except Exception as error:
+            preFlightsChecks.stdOut('The quota setup did not finish, and its options are still in /etc/fstab: %s' % error)
+            return
+        preFlightsChecks.stdOut('The quota setup did not finish; /etc/fstab is as it was before.' if taken_back else
+                                'The quota setup did not finish; /etc/fstab was changed by another program meanwhile.')
+
 
     @staticmethod
     def stdOut(message, log=0, do_exit=0, code=os.EX_OK):
