@@ -89,7 +89,7 @@ class InstallerCase(unittest.TestCase):
         self.namespace['ApplicationInstaller'] = self.type = type('ApplicationInstaller', (), members)
         self.manager, self.host, self.cloud = mock.Mock(), mock.Mock(), types.ModuleType('cloudAPI.models')
         self.cloud.WPDeployments = mock.Mock()
-        modules = {'cloudAPI.models': self.cloud, 'websiteFunctions.models': NS(Websites=self.websites),
+        modules = {'requests': mock.Mock(), 'cloudAPI.models': self.cloud, 'websiteFunctions.models': NS(Websites=self.websites),
                    'websiteFunctions.website': NS(WebsiteManager=self.manager),
                    'plogical.virtualHostUtilities': NS(virtualHostUtilities=self.host),
                    'plogical.upgrade': NS(Upgrade=mock.Mock()), 'plogical.phpUtilities': NS(phpUtilities=mock.Mock())}
