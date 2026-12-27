@@ -575,7 +575,7 @@ def upgrademysqlnow(request):
             tempStatusPath = status_file.name
         os.chmod(tempStatusPath, 0o600)
 
-        execPath = shlex.join([
+        execPath = ' '.join(shlex.quote(part) for part in [
             '/usr/local/CyberCP/bin/python',
             '/usr/local/CyberCP/plogical/mysqlUtilities.py',
             'UpgradeMariaDB',

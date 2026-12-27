@@ -12,7 +12,7 @@ def prepare_sieve_upgrade(log):
         log('Skipping Sieve setup: existing Dovecot configuration is invalid; '
             'repair it before enabling optional filtering.', 0)
         return False
-    version = subprocess.run(['dovecot', '--version'], capture_output=True, text=True)
+    version = subprocess.run(['dovecot', '--version'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
     if version.returncode or version.stdout.strip().startswith('2.4.'):
         log('Skipping legacy Sieve setup: this Dovecot runtime requires a '
             'version-specific configuration; existing configuration is unchanged.', 0)
@@ -22,7 +22,7 @@ def prepare_sieve_upgrade(log):
     else:
         provider = subprocess.run(
             ['rpm', '-qf', '/usr/sbin/dovecot', '--qf', '%{NAME}\n%{RELEASE}\n%{VENDOR}\n'],
-            capture_output=True, text=True)
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
         details = provider.stdout.strip().splitlines()
         vendors = ('almalinux', 'rocky', 'red hat', 'centos', 'oracle', 'cloudlinux', 'fedora')
         if (provider.returncode or len(details) != 3 or details[0] != 'dovecot'
@@ -53,7 +53,8 @@ class SieveConfigCheckpoint:
     def restore(self):
         for path, previous in self.files.items():
             if previous is None:
-                path.unlink(missing_ok=True)
+                if path.exists() or path.is_symlink():
+                    path.unlink()
             else:
                 data, metadata = previous
                 path.write_bytes(data)

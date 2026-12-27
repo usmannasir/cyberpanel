@@ -78,7 +78,7 @@ def _tool(name):
 def _run(arguments):
     environment = dict(os.environ, LC_ALL='C', LANG='C', LANGUAGE='C')
     return subprocess.run(arguments, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          text=True, timeout=30, env=environment, check=False)
+                          universal_newlines=True, timeout=30, env=environment, check=False)
 
 
 def _block_device(path):

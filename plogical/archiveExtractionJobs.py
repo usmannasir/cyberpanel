@@ -158,7 +158,7 @@ def run_archive_extraction_job(
             cwd='/',
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            text=True,
+            universal_newlines=True,
             errors='replace',
             preexec_fn=_demote_to_user(run_as) if run_as else None,
         )

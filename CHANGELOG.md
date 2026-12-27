@@ -721,6 +721,12 @@ changing anything and leave one copy of each Python package in the panel.
   added themselves. They also no longer write the options twice or leave out
   the line of the main disk. Please compare `/etc/fstab` with
   `/etc/fstab.bak` if a disk was missing after a restart.
+- AlmaLinux 8, Rocky Linux 8 and CloudLinux 8: extracting an archive in the
+  File Manager always failed there, and so did the disk quotas of packages,
+  blocking an address from the dashboard, the web terminal's reading of the
+  SSH port, the hostname setup, the MariaDB upgrade page and parts of the
+  mail filter and Roundcube setup. They used functions that the Python of
+  these systems does not have.
 
 ## v3.0.21 (build 21) — 2026-11-25
 

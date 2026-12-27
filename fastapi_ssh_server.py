@@ -57,8 +57,9 @@ def get_ssh_port():
     try:
         result = subprocess.run(
             ["/usr/sbin/sshd", "-T"],
-            capture_output=True,
-            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
             timeout=5,
             check=False,
         )
