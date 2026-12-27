@@ -684,6 +684,28 @@ changing anything and leave one copy of each Python package in the panel.
   suspended or deleted, all of its sign-ins end at once. Sign-ins from before
   the update go on. You can no longer suspend the account you are signed in
   with.
+- WordPress installations started through the cloud API: when one fails, the
+  website or child domain it was started for stays as it was. Before, a
+  failure removed that website, also one that had been there all along; only
+  a website that the same request has created is taken back now, without a
+  DNS zone, mail folder or certificate that was there before. The request
+  installs the release it names, or the current one for `latest`; until now
+  it stopped before downloading WordPress. An error after a finished
+  installation no longer removes the website.
+- WordPress and Mautic installers: nothing in the website's folder is
+  removed before the check that the folder is empty. The Mautic installer
+  used to empty the folder first, and for a child domain also neighbouring
+  folders whose name starts the same way. The start page (`index.html`) of a
+  new website goes only when the installation is complete, and a failed
+  Mautic installation takes its own files back. If the folder of a website
+  holds other files, the Mautic installer now answers "Directory is not
+  empty": move or delete them first. A Mautic installation that fails at
+  the very start shows its error instead of waiting forever.
+- Security: the panel log no longer receives the password of a new WordPress
+  administrator. The upgrade takes the lines that hold such passwords out of
+  `/home/cyberpanel/error-logs.txt`. Copies of that log made elsewhere are
+  not touched; change the password of a WordPress administrator if someone
+  else could read one.
 
 ## v3.0.21 (build 21) — 2026-11-25
 

@@ -76,6 +76,7 @@ class UpgradeCyberPanel:
         Upgrade.reportN8NSites()
         Upgrade.relocateScannerBackups()
         Upgrade.removeStaleBackupStaging()
+        Upgrade.removeLoggedPasswords()
 
         self.PostStatus('Database updated.,55')
 

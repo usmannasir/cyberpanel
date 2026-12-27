@@ -36,6 +36,17 @@ def current_wordpress_version(fetch):
     return select_wordpress_version(data.get('offers', []))
 
 
+def requested_wordpress_version(requested, fetch):
+    """The release to install for a request that names one ('7.0.2') or asks for the newest ('latest', nothing).
+
+    fetch is requests.get, as for current_wordpress_version().
+    """
+    requested = str(requested or '').strip()
+    if WORDPRESS_VERSION.fullmatch(requested):
+        return requested
+    return current_wordpress_version(fetch)
+
+
 def wordpress_php_change_required(current_binary, required_binary):
     """Avoid restarting the web server when WordPress already uses the target PHP."""
     current = os.path.normpath(str(current_binary or ''))
@@ -57,12 +68,25 @@ def change_php_succeeded(output):
     return any(line.strip() == '1,None' for line in str(output or '').splitlines())
 
 
-def build_directory_probe(path):
-    """Build a bounded probe that emits one byte per top-level entry."""
+def build_directory_probe(path, ignored=()):
+    """Build a bounded probe that emits one byte per top-level entry, those named in ignored left out."""
+    exclusions = ''.join(' ! -name %s' % shlex.quote(name) for name in ignored)
     return (
-        'find %s -mindepth 1 -maxdepth 1 -printf x | head -c 4'
-        % shlex.quote(path)
+        'find %s -mindepth 1 -maxdepth 1%s -printf x | head -c 4'
+        % (shlex.quote(path), exclusions)
     )
+
+
+# The arguments of an installation that may be written to the panel log.
+LOGGED_INSTALLER_ARGUMENTS = (
+    'domain', 'domainName', 'home', 'path', 'version', 'WPVersion', 'createSite', 'appsSet',
+    'updates', 'pluginUpdates', 'themeUpdates', 'Plugins', 'Themes', 'apacheBackend', 'tempStatusPath',
+)
+
+
+def installer_arguments_for_log(arguments):
+    """What the panel log is told about an installation: a fixed list of its arguments, no password among them."""
+    return ', '.join('%s=%r' % (name, arguments[name]) for name in LOGGED_INSTALLER_ARGUMENTS if name in arguments)
 
 
 def directory_allows_install(command_succeeded, output, maximum_entries=3):
