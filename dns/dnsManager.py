@@ -509,13 +509,7 @@ class DNSManager:
             else:
                 return ACLManager.loadError()
 
-            delZone = Domains.objects.get(name=zoneDomain)
-            admin = Administrator.objects.get(pk=userID)
-            if currentACL['admin'] == 1:
-                if delZone.admin != admin:
-                    return ACLManager.loadErrorJson()
-
-            delZone.delete()
+            Domains.objects.get(name=zoneDomain).delete()
 
             final_dic = {'delete_status': 1, 'error_message': "None"}
             final_json = json.dumps(final_dic)

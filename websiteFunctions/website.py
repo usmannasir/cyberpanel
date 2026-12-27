@@ -2393,7 +2393,7 @@ Require valid-user
                 return HttpResponse(json_data)
 
             if ACLManager.checkSiteName(domain, loggedUser, currentACL, newOwner) == 0:
-                data_ret = {'status': 0, 'createWebSiteStatus': 0, 'error_message': ACLManager.siteNameError(domain)}
+                data_ret = {'status': 0, 'createWebSiteStatus': 0, 'error_message': ACLManager.siteNameError(domain, currentACL)}
                 json_data = json.dumps(data_ret)
                 return HttpResponse(json_data)
 
@@ -2571,7 +2571,7 @@ Require valid-user
                 return ACLManager.loadErrorJson('createWebSiteStatus', 0)
 
             if ACLManager.checkSiteName(domain, admin, currentACL, masterDomain=masterDomain) == 0:
-                data_ret = {'status': 0, 'createWebSiteStatus': 0, 'error_message': ACLManager.siteNameError(domain)}
+                data_ret = {'status': 0, 'createWebSiteStatus': 0, 'error_message': ACLManager.siteNameError(domain, currentACL)}
                 json_data = json.dumps(data_ret)
                 return HttpResponse(json_data)
 
@@ -4471,7 +4471,7 @@ Require valid-user
                 return ACLManager.loadErrorJson('createAliasStatus', 0)
 
             if ACLManager.checkSiteName(aliasDomain, admin, currentACL, masterDomain=self.domain) == 0:
-                data_ret = {'status': 0, 'createAliasStatus': 0, 'error_message': ACLManager.siteNameError(aliasDomain)}
+                data_ret = {'status': 0, 'createAliasStatus': 0, 'error_message': ACLManager.siteNameError(aliasDomain, currentACL)}
                 json_data = json.dumps(data_ret)
                 return HttpResponse(json_data)
 

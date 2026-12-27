@@ -853,7 +853,10 @@ class ACLManager:
             logging.writeToFile('%s: its DNS zones keep their owner: %s [moveSiteZones]' % (website.domain, error))
 
     @staticmethod
-    def siteNameError(domain):
+    def siteNameError(domain, currentACL):
+        if currentACL['admin'] == 1:
+            return ('The DNS zone of %s belongs to another account on this server. '
+                    'If the domain is not that account\'s, delete the zone under DNS > Delete Zone and try again.' % domain)
         return ('The DNS zone of %s belongs to another account on this server. '
                 'Ask your administrator to remove it or to give it to the right account.' % domain)
 
