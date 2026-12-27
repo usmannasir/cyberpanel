@@ -707,6 +707,13 @@ changing anything and leave one copy of each Python package in the panel.
   only the panel and root can open. Copies of these logs made elsewhere are
   not touched; change the password of a WordPress administrator if someone
   else could read one.
+- Mail: new websites got no `mail.` address of their own, no certificate for
+  it and no entry for it in the mail server, since the release of
+  15 October 2026; mail programs then warned about a wrong certificate. New
+  websites with a valid certificate get all three again. For a website
+  created in between, press "Fix SSL Now" on its List Emails page. That
+  button said "applied successfully" also when nothing could be set up; it
+  now says that the website needs a valid certificate first.
 
 ## v3.0.21 (build 21) — 2026-11-25
 

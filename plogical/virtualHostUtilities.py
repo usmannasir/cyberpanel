@@ -506,7 +506,8 @@ class virtualHostUtilities:
     @staticmethod
     def hasUsableMailTLS(domain):
         try:
-            sslUtilities.validateACMECertificate(
+            # The module is imported here; the check belongs to its class.
+            sslUtilities.sslUtilities.validateACMECertificate(
                 '/etc/letsencrypt/live/%s/fullchain.pem' % domain,
                 '/etc/letsencrypt/live/%s/privkey.pem' % domain)
             return True

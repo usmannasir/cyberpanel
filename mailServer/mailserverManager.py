@@ -278,6 +278,15 @@ class MailServerManager(multi.Thread):
             json_data = json.dumps(data_ret)
             return HttpResponse(json_data)
 
+    @staticmethod
+    def mailCertificateConfigured(domain):
+        """Whether Postfix has a certificate entry of its own for this domain."""
+        postfixMapPath = '/etc/postfix/vmail_ssl.map'
+        if not os.path.exists(postfixMapPath):
+            return False
+        with open(postfixMapPath, 'r', encoding='utf-8') as source:
+            return any(line.split()[:1] == [domain] for line in source)
+
     def fixMailSSL(self, data = None):
         try:
 
@@ -305,6 +314,12 @@ class MailServerManager(multi.Thread):
                 execPath, shlex.quote(selectedDomain), shlex.quote(website.admin.userName))
 
             ProcessUtilities.executioner(execPath)
+
+            # The step ends without an error when there is no certificate to use.
+            if not self.mailCertificateConfigured(selectedDomain):
+                raise BaseException('No mail certificate was set up. The website %s needs a valid SSL certificate '
+                                    'first, not a self-signed one: issue it under SSL, then try again.'
+                                    % selectedDomain)
 
             data_ret = {'status': 1,  'error_message': "None"}
             json_data = json.dumps(data_ret)
@@ -569,19 +584,7 @@ class MailServerManager(multi.Thread):
             except:
                 raise BaseException('No emails exist for this domain.')
 
-            postfixMapPath = '/etc/postfix/vmail_ssl.map'
-
-            if os.path.exists(postfixMapPath):
-
-                postfixMapData = open(postfixMapPath, 'r', encoding='utf-8').read()
-
-
-                if postfixMapData.find(selectedDomain) == -1:
-                    mailConfigured = 0
-                else:
-                    mailConfigured = 1
-            else:
-                mailConfigured = 0
+            mailConfigured = int(self.mailCertificateConfigured(selectedDomain))
 
             records = emailDomain.eusers_set.all()
 
