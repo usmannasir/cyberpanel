@@ -26,7 +26,8 @@ class CommandLineTests(unittest.TestCase):
              "                       + shlex.quote(admin.userName) + ' --tempStatusPath '"),
             ('websiteFunctions/website.py', "' --websiteOwner ' + shlex.quote(admin.userName)\n"),
             ('websiteFunctions/StagingSetup.py', "+ shlex.quote(admin.userName) + ' --tempStatusPath"),
-            ('mailServer/mailserverManager.py', '(execPath, selectedDomain, shlex.quote(website.admin.userName))'),
+            ('mailServer/mailserverManager.py',
+             'execPath, shlex.quote(selectedDomain), shlex.quote(website.admin.userName))'),
             ('plogical/virtualHostUtilities.py', 'virtualHostUser, shlex.quote(admin.userName))'),
         )
         for name, text in sites:

@@ -10,6 +10,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from cloudAPI.test_wordpress_cloud_entitlements import load_cloud, Response
+from mailServer import mailboxName
 
 CONFIGS = ('saveRspamdConfigurations', 'savepostfixConfigurations',
            'saveRedisConfigurations', 'saveclamavConfigurations')
@@ -37,6 +38,7 @@ def load_email():
               EMAIL_REPORT_DIRECTORY='/inert/reports', loadLoginPage='login',
               os=SimpleNamespace(path=SimpleNamespace(exists=mock.Mock(return_value=False))))
     ns['redirect'] = lambda url: SimpleNamespace(status_code=302, url=url)
+    ns['mailboxName'] = mailboxName
     # The decorator's globals are the same inert namespace.
     services['ACLManager'].loadedACL.return_value = {'admin': 1}
     services['ACLManager'].currentContextPermission.return_value = 1

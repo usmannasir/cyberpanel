@@ -45,7 +45,7 @@ from plogical.premiumEntitlements import premium_entitlement_required
 from plogical.legacyWebmail import legacy_data_permission_commands
 from plogical.dkimPublicKey import parse_dkim_public_key
 from plogical import patternForwardingMap
-from mailServer import mailboxPassword
+from mailServer import mailboxName, mailboxPassword
 import threading as multi
 import argparse
 
@@ -114,11 +114,12 @@ class MailServerManager(multi.Thread):
             domainName = data['domain']
             userName = data['username'].lower()
             password = data['passwordByPass']
-            try:
-                EmailLimits = data['EmailLimits']
-            except:
+            # Optional: no value, or -1, leaves the domain without a limit.
+            EmailLimits = data.get('EmailLimits')
+            if EmailLimits in (None, '', -1):
                 EmailLimits = -1
-
+            else:
+                EmailLimits = mailboxName.limit_count(EmailLimits)
 
             admin = Administrator.objects.get(pk=userID)
             if ACLManager.checkOwnership(domainName, admin, currentACL) == 1:
@@ -212,15 +213,16 @@ class MailServerManager(multi.Thread):
             json_data = "["
             checker = 0
             count = 1
+            # The saved limits are read once and looked up here: a stored
+            # mailbox address is never part of a command.
+            try:
+                limits = mailboxName.saved_limits(
+                    ProcessUtilities.outputExecutioner('cat ' + mailboxName.LIMITS_MAP, None, True))
+            except Exception:
+                limits = {}
+
             for items in emails:
-                try:
-                    command = f'sudo awk -v email="{items.email}" \'$1 == email {{print $2}}\' /etc/rspamd/badusers.map || echo "0,0"'
-                    result = ProcessUtilities.outputExecutioner(command, None, True).rstrip('\n').split('/')
-                    numberofEmails = int(result[0])
-                    duration = result[1]
-                except:
-                    numberofEmails = None
-                    duration = None
+                numberofEmails, duration = limits.get(items.email, (None, None))
 
                 dic = {'id': count, 'email': items.email, 'DiskUsage': '%sMB' % items.DiskUsage, 'numberofEmails': numberofEmails, 'duration': duration}
                 count = count + 1
@@ -295,7 +297,8 @@ class MailServerManager(multi.Thread):
             website = Websites.objects.get(domain=selectedDomain)
 
             execPath = "/usr/local/CyberCP/bin/python " + virtualHostUtilities.cyberPanel + "/plogical/virtualHostUtilities.py"
-            execPath = '%s setupAutoDiscover --virtualHostName %s --websiteOwner %s' % (execPath, selectedDomain, shlex.quote(website.admin.userName))
+            execPath = '%s setupAutoDiscover --virtualHostName %s --websiteOwner %s' % (
+                execPath, shlex.quote(selectedDomain), shlex.quote(website.admin.userName))
 
             ProcessUtilities.executioner(execPath)
 
@@ -1936,8 +1939,11 @@ protocol sieve {
 
             data = json.loads(self.request.body)
             source = data['source']
-            numberofEmails = data['numberofEmails']
-            duration = data['duration']
+            # One line of the map: the address, then the number and the period.
+            numberofEmails = mailboxName.limit_count(data['numberofEmails'])
+            duration = mailboxName.limit_duration(data['duration'])
+            if source.split() != [source]:
+                raise ValueError('A sending limit can not be saved for this mailbox name.')
 
             eUser = EUsers.objects.get(email=source)
 

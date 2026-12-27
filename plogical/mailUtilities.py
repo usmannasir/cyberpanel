@@ -56,7 +56,10 @@ class mailUtilities:
     def createEmailAccount(domain, userName, password, restore = None):
         try:
 
-
+            from mailServer.mailboxName import mailbox_name_problem
+            nameProblem = mailbox_name_problem(userName)
+            if nameProblem:
+                raise BaseException(nameProblem)
 
             ## Check if already exists
 
@@ -151,15 +154,16 @@ class mailUtilities:
             
             # Create the main maildir structure
             if not os.path.exists(maildir_path):
-                command = f"mkdir -p '{maildir_path}/cur' '{maildir_path}/new' '{maildir_path}/tmp'"
+                command = 'mkdir -p ' + ' '.join(
+                    shlex.quote(f'{maildir_path}/{name}') for name in ('cur', 'new', 'tmp'))
                 ProcessUtilities.executioner(command, 'vmail')
                 
                 # Set proper permissions
-                command = f"chmod -R 700 '{maildir_base}'"
+                command = 'chmod -R 700 ' + shlex.quote(maildir_base)
                 ProcessUtilities.executioner(command, 'vmail')
                 
                 # Ensure ownership is correct
-                command = f"chown -R vmail:vmail '{maildir_base}'"
+                command = 'chown -R vmail:vmail ' + shlex.quote(maildir_base)
                 ProcessUtilities.executioner(command, 'root')
 
             # Create standard IMAP folders
@@ -174,15 +178,16 @@ class mailUtilities:
             for folder in standard_folders:
                 folder_path = f"{maildir_path}/{folder}"
                 if not os.path.exists(folder_path):
-                    command = f"mkdir -p '{folder_path}/cur' '{folder_path}/new' '{folder_path}/tmp'"
+                    command = 'mkdir -p ' + ' '.join(
+                        shlex.quote(f'{folder_path}/{name}') for name in ('cur', 'new', 'tmp'))
                     ProcessUtilities.executioner(command, 'vmail')
             
             # Set permissions for all folders
-            command = f"chmod -R 700 '{maildir_path}'"
+            command = 'chmod -R 700 ' + shlex.quote(maildir_path)
             ProcessUtilities.executioner(command, 'vmail')
             
             # Ensure final ownership
-            command = f"chown -R vmail:vmail '{maildir_base}'"
+            command = 'chown -R vmail:vmail ' + shlex.quote(maildir_base)
             ProcessUtilities.executioner(command, 'root')
 
             print("1,None")
@@ -1455,32 +1460,18 @@ LogFile /var/log/clamav/clamav.log
     def SaveEmailLimitsNew(tempPath):
         try:
             content = open(tempPath, 'r').read()
-            email = content.split(' ')[0]
-            path = '/etc/rspamd/badusers.map'
+            from mailServer import mailboxName
+            path = mailboxName.LIMITS_MAP
 
-            WriteCheck = 0
-
+            lines = []
             if os.path.exists(path):
-                data = open(path, 'r').readlines()
+                with open(path, 'r') as limits:
+                    lines = limits.readlines()
 
-                WriteToFile = open(path, 'w')
-                
-                for line in data:
-                    if line.find(email) > -1:
-                        WriteToFile.write(content)
-                        WriteCheck = 1
-                    else:
-                        WriteToFile.write(line)
-
-                if WriteCheck == 0:
-                    WriteToFile.write(content)
-
-                WriteToFile.close()
-
-            else:
-                WriteToFile = open(path, 'w')
-                WriteToFile.write(content)
-                WriteToFile.close()
+            # Only the line of this very address is replaced.
+            lines = mailboxName.with_limit(lines, content)
+            with open(path, 'w') as limits:
+                limits.writelines(lines)
 
             command = 'systemctl restart rspamd'
             ProcessUtilities.executioner(command)
