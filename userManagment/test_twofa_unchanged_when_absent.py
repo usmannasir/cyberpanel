@@ -43,6 +43,7 @@ def save(user, request):
         'ACLManager': SimpleNamespace(loadedACL=lambda pk: {'admin': 1}),
         'secMiddleware': SimpleNamespace(LOW=1, HIGH=0),
         'hashPassword': mock.Mock(),
+        'password_changed': mock.Mock(),
         'HttpResponse': lambda content: SimpleNamespace(content=content.encode()),
     })
     return json.loads(view(request).content)

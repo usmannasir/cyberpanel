@@ -10,6 +10,7 @@ import fcntl
 import secrets
 import string
 import tempfile
+from CyberCP.sessionSecurity import password_changed
 from loginSystem.models import Administrator
 from loginSystem.first_administrator import (GENERATED_PASSWORD_MARKER, create_first_administrator,
                                              forget_generated_password_notice)
@@ -146,6 +147,7 @@ def main():
         admin.password = hashPassword.hash_password(adminPass)
         admin.token = token
         admin.save()
+        password_changed(None, admin)
         forget_generated_password_notice()
 
         print("Admin password successfully changed!")

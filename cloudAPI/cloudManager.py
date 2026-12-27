@@ -143,6 +143,8 @@ class CloudManager:
                     admin.token = token
                     admin.password = password
                     admin.save()
+                    from CyberCP.sessionSecurity import password_changed
+                    password_changed(None, admin)
             except BaseException as msg:
                 logging.writeToFile(str(msg))
 

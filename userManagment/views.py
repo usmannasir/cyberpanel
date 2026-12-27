@@ -13,6 +13,7 @@ from plogical.httpProc import httpProc
 from plogical.virtualHostUtilities import virtualHostUtilities
 from CyberCP.secMiddleware import secMiddleware
 from CyberCP.SecurityLevel import SecurityLevel
+from CyberCP.sessionSecurity import end_account_sessions, password_changed
 from plogical.securityUtils import ensure_api_token, rotate_api_token
 from plogical.panelUserNames import new_name_refusal
 from databases import phpmyadminAccess
@@ -457,6 +458,9 @@ def saveModifications(request):
 
             user.save()
 
+            if newPassword.strip():
+                password_changed(request, user)
+
             adminEmailPath = '/home/cyberpanel/adminEmail'
 
             if accountUsername == 'admin':
@@ -538,6 +542,7 @@ def submitUserDeletion(request):
                 user = Administrator.objects.get(userName=accountUsername)
 
                 childUsers = Administrator.objects.filter(owner=user.pk)
+                deleted = [user.pk] + [items.pk for items in childUsers]
 
                 # The database accounts phpMyAdmin used for these users go with them.
                 phpmyadminAccess.retire([user] + list(childUsers))
@@ -546,6 +551,7 @@ def submitUserDeletion(request):
                     items.delete()
 
                 user.delete()
+                end_account_sessions(deleted)
 
                 data_ret = {'status': 1, 'deleteStatus': 1, 'error_message': 'None'}
                 json_data = json.dumps(data_ret)
@@ -1016,6 +1022,12 @@ def controlUserState(request):
                 json_data = json.dumps(data_ret)
                 return HttpResponse(json_data)
 
+            if state == 'SUSPEND' and user.pk == loggedUser.pk:
+                # A suspended account is signed out at once: nobody could undo it here.
+                data_ret = {'status': 0, 'error_message': 'You cannot suspend the account you are signed in with.'}
+                json_data = json.dumps(data_ret)
+                return HttpResponse(json_data)
+
             if state == 'SUSPEND':
                 user.state = 'SUSPENDED'
             else:
@@ -1024,6 +1036,7 @@ def controlUserState(request):
             user.save()
 
             if state == 'SUSPEND':
+                end_account_sessions([user.pk])
                 phpmyadminAccess.retire([user])
 
             extraArgs = {}

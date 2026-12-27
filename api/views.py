@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 
-from CyberCP.sessionSecurity import get_client_ip, session_ip_key
+from CyberCP.sessionSecurity import get_client_ip, password_changed, session_ip_key
 
 import json
 import shlex
@@ -331,6 +331,7 @@ def changeUserPassAPI(request):
 
             websiteOwn.password = hashPassword.hash_password(ownerPassword)
             websiteOwn.save()
+            password_changed(request, websiteOwn)
 
             data_ret = {'changeStatus': 1, 'error_message': "None"}
             json_data = json.dumps(data_ret)
