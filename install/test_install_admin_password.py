@@ -1061,10 +1061,14 @@ class AdminPassScriptTests(unittest.TestCase):
         administrators = Mock()
         administrators.objects.count.return_value = 1
         self.forget = Mock()
+        changed = Mock()
         scope = self.functions(dict(argparse=argparse, Administrator=administrators, hashPassword=hashing,
-                                    print=Mock(), forget_generated_password_notice=self.forget))
+                                    print=Mock(), forget_generated_password_notice=self.forget,
+                                    password_changed=changed))
         with patch.object(sys, 'argv', ['adminPass.py'] + list(arguments)):
             scope['main']()
+        # Whoever is signed in with the former password is signed out.
+        changed.assert_called_once_with(None, administrators.objects.get.return_value)
         return hashing
 
     def test_a_password_that_is_set_ends_the_notice_of_a_generated_one(self):

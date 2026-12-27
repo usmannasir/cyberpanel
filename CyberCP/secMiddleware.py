@@ -7,7 +7,8 @@ import json
 import ipaddress
 import re
 from loginSystem.models import Administrator
-from CyberCP.sessionSecurity import get_client_ip, session_ip_matches
+from CyberCP.sessionSecurity import (ACCOUNT_STAMP, get_client_ip, login_ended, remember_account,
+                                     session_ip_matches)
 
 
 CONTENT_SECURITY_POLICY = (
@@ -50,6 +51,35 @@ class secMiddleware:
 
     def __init__(self, get_response):
         self.get_response = get_response
+
+    @staticmethod
+    def _sign_in_again(request, message):
+        """The answer to a request whose panel sign-in no longer counts."""
+        if request.method in ('GET', 'HEAD'):
+            from django.shortcuts import redirect
+            return redirect('/')
+        return HttpResponse(json.dumps({
+            'error_message': message, 'errorMessage': message,
+            'sessionExpired': True,
+        }), content_type='application/json')
+
+    def _answer(self, request):
+        """Pass the request on, and bind a sign-in it makes to the account's present password.
+
+        Pages, the API and the cloud API sign in at different places; all of
+        them put the account's number into the session.
+        """
+        before = request.session.get('userID')
+        response = self.get_response(request)
+        try:
+            session = request.session
+            account = session.get('userID')
+            if (account is not None and 'ms_managed' not in session
+                    and (account != before or ACCOUNT_STAMP not in session)):
+                remember_account(session, Administrator.objects.get(pk=account))
+        except Exception as error:
+            logging.writeToFile('Panel sign-in was not bound to its account: %s' % error)
+        return response
 
     def __call__(self, request):
 
@@ -117,9 +147,13 @@ class secMiddleware:
             mailbox_secret.end_sign_in(request)
             endedMailboxSignIn = False
 
-        if serverLogin or pathActual == "/backup/localInitiate" or  pathActual == '/' or pathActual == '/verifyLogin' or pathActual == '/logout' or pathActual.startswith('/api')\
-                or publicWebmailRequest or standaloneWebmailRequest or roundcubeRequest\
-                or webhook_pattern.match(pathActual) or pathActual.startswith('/cloudAPI'):
+        # Requests that need no panel sign-in, or bring what they sign in with.
+        needsNoSignIn = bool(
+            serverLogin or pathActual == "/backup/localInitiate" or pathActual == '/' or pathActual == '/verifyLogin'
+            or pathActual == '/logout' or pathActual.startswith('/api') or publicWebmailRequest or roundcubeRequest
+            or webhook_pattern.match(pathActual) or pathActual.startswith('/cloudAPI'))
+
+        if needsNoSignIn or standaloneWebmailRequest:
             pass
         else:
             # Session check logging removed
@@ -153,10 +187,21 @@ class secMiddleware:
 
         try:
             uID = request.session['userID']
-            admin = Administrator.objects.get(pk=uID)
+            try:
+                admin = Administrator.objects.get(pk=uID)
+            except Administrator.DoesNotExist:
+                admin = None
+            endedLogin = login_ended(request.session, admin)
+            if endedLogin is not None:
+                try:
+                    request.session.flush()
+                except Exception as error:
+                    logging.writeToFile('Panel session was not removed: %s' % error)
+                if not needsNoSignIn:
+                    return self._sign_in_again(request, endedLogin)
             ipAddr = secMiddleware.get_client_ip(request)
 
-            if (admin.securityLevel != secMiddleware.LOW
+            if (endedLogin is None and admin.securityLevel != secMiddleware.LOW
                     and not session_ip_matches(request.session.get('ipAddr'), ipAddr)):
                 request.session.flush()
                 logging.writeToFile('Panel session IP binding changed.')
@@ -164,23 +209,16 @@ class secMiddleware:
                 # leave a browser navigation displaying a raw JSON error.
                 # A server login view then answers for itself, without the session.
                 if pathActual not in ('/', '/verifyLogin', '/logout') and not serverLogin:
-                    if request.method in ('GET', 'HEAD'):
-                        from django.shortcuts import redirect
-                        return redirect('/')
-                    message = (
+                    return self._sign_in_again(request, (
                         'Your IP address changed. Please sign in again. '
                         'For a mobile or changing connection, ask your administrator '
                         'to select LOW Security Level in Users > Modify User.'
-                    )
-                    return HttpResponse(json.dumps({
-                        'error_message': message, 'errorMessage': message,
-                        'sessionExpired': True,
-                    }), content_type='application/json')
+                    ))
         except:
             pass
 
         if serverLogin:
-            return self.get_response(request)
+            return self._answer(request)
 
 
         from CyberCP.csfAdapter import validate_request, adapt_response
@@ -197,7 +235,7 @@ class secMiddleware:
                 # Webhook URLs are: /websites/<domain>/webhook or /websites/<domain>/gitNotify
                 # Use the same webhook pattern defined above
                 if webhook_pattern.match(pathActual):
-                    response = self.get_response(request)
+                    response = self._answer(request)
                     return response
 
                 try:
@@ -424,7 +462,7 @@ class secMiddleware:
         #     except:
         #         return render(request, 'loginSystem/login.html', {})
 
-        response = self.get_response(request)
+        response = self._answer(request)
         if csfRequest:
             response = adapt_response(request, response)
         return self._security_headers(response)
