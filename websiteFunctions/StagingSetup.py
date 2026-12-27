@@ -253,8 +253,26 @@ class StagingSetup(multi.Thread):
                 target = candidate
             except WPDeployments.DoesNotExist:
                 pass
+            user = child.master.externalApp
+
+            def site(command, withErrors=True):
+                return ApplicationInstaller.siteCommand(command, user, withErrors)
+
+            def repair():
+                # A repair that fails is no failure: the copy then stops by itself
+                # when there is a file it cannot read or replace.
+                try:
+                    from filemanager.filemanager import FileManager
+                    FileManager(None, None).fixPermissions(child.master.domain)
+                except BaseException as msg:
+                    logging.writeToFile('Before the sync of %s the permissions of %s could not be repaired: %s' % (
+                        child.domain, child.master.domain, str(msg)))
+
+            from plogical.acl import ACLManager
+            ACLManager.CreateSecureDir()
             worker = StagingSync(ProcessUtilities.outputExecutioner,
-                                 lambda message: logging.statusWriter(tempStatusPath, message))
+                                 lambda message: logging.statusWriter(tempStatusPath, message),
+                                 site=site, user=user, repair=repair)
             worker.run(child.path, target, '/usr/local/lsws/lsphp%s/bin/php' % php,
                        copy_all=self.extraArgs.get('eraseCheck', False),
                        database=self.extraArgs.get('dbCheck', False),
