@@ -1194,6 +1194,13 @@ class backupUtilities:
                     username = email.split("@")[0]
                     password = emailAccount.find('password').text
 
+                    # One mailbox the panel can not name does not stop the website's restore.
+                    from mailServer.mailboxName import mailbox_name_problem
+                    if mailbox_name_problem(username):
+                        logging.CyberCPLogFileWriter.statusWriter(
+                            status, "A mailbox of this backup was left out because of its name: %r" % email[:80])
+                        continue
+
                     result = mailUtilities.createEmailAccount(masterDomain, username, password, 'restore')
                     if result[0] == 0:
                         raise BaseException(result[1])
