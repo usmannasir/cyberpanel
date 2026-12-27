@@ -7,7 +7,7 @@ from websiteFunctions.models import GDriveSites
 
 class WebsiteDeletionStatusTests(unittest.TestCase):
     def delete(self, state='completed', remains=False, permitted=True, child=False):
-        with mock.patch.object(module.ACLManager, 'FindIfChild', return_value=int(child)), mock.patch.object(module.ACLManager, 'loadedACL', return_value={}), mock.patch.object(module.ACLManager, 'currentContextPermission', return_value=int(permitted)), mock.patch.object(module.ACLManager, 'checkOwnership', return_value=1), mock.patch.object(module.Administrator.objects, 'get', return_value=mock.Mock()), mock.patch.object(module.Websites.objects, 'filter') as sites, mock.patch.object(GDriveSites.objects, 'filter') as drives, mock.patch('plogical.websiteDeletion.wait_for_deletion', return_value=state) as worker:
+        with mock.patch.object(module.ACLManager, 'FindIfChild', return_value=int(child)), mock.patch.object(module.ACLManager, 'loadedACL', return_value={}), mock.patch.object(module.ACLManager, 'currentContextPermission', return_value=int(permitted)), mock.patch.object(module.ACLManager, 'checkOwnership', return_value=1), mock.patch.object(module.ACLManager, 'zoneOfAnother', return_value=0), mock.patch.object(module.Administrator.objects, 'get', return_value=mock.Mock()), mock.patch.object(module.Websites.objects, 'filter') as sites, mock.patch.object(GDriveSites.objects, 'filter') as drives, mock.patch('plogical.websiteDeletion.wait_for_deletion', return_value=state) as worker:
             sites.return_value.exists.return_value = remains
             response = json.loads(module.WebsiteManager().submitWebsiteDeletion(7, {'websiteName': 'fixture.example'}).content)
         return response, drives, worker

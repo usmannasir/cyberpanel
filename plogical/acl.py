@@ -786,11 +786,28 @@ class ACLManager:
             return 0
 
     @staticmethod
-    def checkOwnershipZone(domain, admin, currentACL):
-        # First check if user is admin
+    def checkOwnershipZone(domain, admin, currentACL, ownCloudFlare=False):
+        """Whether this account may manage the DNS zone of this name.
+
+        The owner of the zone decides: the zone is the caller's own or that of a user
+        under the caller. A website of the same name gives no right to it. Only where
+        no zone of this name is kept here the website decides.
+
+        ownCloudFlare is for the pages that work on the caller's own CloudFlare
+        account and touch no zone here: a website of that name is enough there.
+        """
         if currentACL['admin'] == 1:
             return 1
-            
+
+        from dns.models import Domains
+        from plogical.zoneOwnership import owns_zone
+        zone = Domains.objects.filter(name=domain).first()
+        if zone is not None:
+            if owns_zone(zone, admin):
+                return 1
+            if not ownCloudFlare:
+                return 0
+
         # Try to find domain in Websites table
         try:
             websiteDomain = Websites.objects.get(domain=domain)
@@ -807,19 +824,38 @@ class ACLManager:
         except:
             pass
             
-        # Try to find domain in DNS Domains table (for standalone DNS zones)
-        try:
-            from dns.models import Domains
-            dnsDomain = Domains.objects.get(name=domain)
-            if dnsDomain.admin == admin:
-                return 1
-            # Check if the DNS zone is owned by a user owned by current admin
-            if dnsDomain.admin.owner == admin.pk:
-                return 1
-        except:
-            pass
-            
         return 0
+
+    @staticmethod
+    def checkSiteName(domain, admin, currentACL, siteOwner=None, masterDomain=None):
+        """Whether a website, or a child domain or alias of masterDomain, may be added.
+
+        0 when its DNS records would go into the zone of an unrelated account.
+        """
+        from plogical.zoneOwnership import site_allowed
+        if siteOwner is None:
+            siteOwner = Websites.objects.get(domain=masterDomain).admin
+        return 1 if site_allowed(domain, admin, currentACL, siteOwner) else 0
+
+    @staticmethod
+    def zoneOfAnother(domain, admin, currentACL):
+        """1 when a DNS zone of this name is kept here and is not the caller's."""
+        from plogical.zoneOwnership import zone_of_another
+        return 1 if zone_of_another(domain, admin, currentACL) else 0
+
+    @staticmethod
+    def moveSiteZones(website, previousOwner, newOwner):
+        """The DNS zones of a website go along when it gets a new owner."""
+        from plogical.zoneOwnership import follow_site
+        try:
+            follow_site(website, previousOwner, newOwner)
+        except Exception as error:
+            logging.writeToFile('%s: its DNS zones keep their owner: %s [moveSiteZones]' % (website.domain, error))
+
+    @staticmethod
+    def siteNameError(domain):
+        return ('The DNS zone of %s belongs to another account on this server. '
+                'Ask your administrator to remove it or to give it to the right account.' % domain)
 
     @staticmethod
     def executeCall(command):

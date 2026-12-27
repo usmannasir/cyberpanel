@@ -2392,6 +2392,11 @@ Require valid-user
                 json_data = json.dumps(data_ret)
                 return HttpResponse(json_data)
 
+            if ACLManager.checkSiteName(domain, loggedUser, currentACL, newOwner) == 0:
+                data_ret = {'status': 0, 'createWebSiteStatus': 0, 'error_message': ACLManager.siteNameError(domain)}
+                json_data = json.dumps(data_ret)
+                return HttpResponse(json_data)
+
             if conversionPreflight is not None:
                 # Run the normal request validations above without reserving a
                 # managed domain or starting the creation worker. Check the
@@ -2564,6 +2569,11 @@ Require valid-user
 
             if data['path'].find('..') > -1:
                 return ACLManager.loadErrorJson('createWebSiteStatus', 0)
+
+            if ACLManager.checkSiteName(domain, admin, currentACL, masterDomain=masterDomain) == 0:
+                data_ret = {'status': 0, 'createWebSiteStatus': 0, 'error_message': ACLManager.siteNameError(domain)}
+                json_data = json.dumps(data_ret)
+                return HttpResponse(json_data)
 
             if currentACL['admin'] != 1:
                 data['openBasedir'] = 1
@@ -3059,6 +3069,9 @@ Require valid-user
 
             execPath = "/usr/local/CyberCP/bin/python " + virtualHostUtilities.cyberPanel + "/plogical/virtualHostUtilities.py"
             execPath = execPath + " deleteVirtualHostConfigurations --virtualHostName " + shlex.quote(websiteName)
+            if ACLManager.zoneOfAnother(websiteName, admin, currentACL) == 1:
+                # The zone of this name is another account's: it stays.
+                execPath = execPath + " --keep dns"
             from plogical.websiteDeletion import wait_for_deletion
             state = wait_for_deletion(execPath, ProcessUtilities.outputExecutioner,
                                       lambda message: logging.CyberCPLogFileWriter.writeToFile(
@@ -3391,6 +3404,7 @@ Require valid-user
 
             # The former owner no longer reaches this website's databases through phpMyAdmin.
             if previousOwner.pk != newOwner.pk:
+                ACLManager.moveSiteZones(modifyWeb, previousOwner, newOwner)
                 from databases import phpmyadminAccess
                 phpmyadminAccess.retire_for_website(previousOwner)
 
@@ -4455,6 +4469,11 @@ Require valid-user
                 pass
             else:
                 return ACLManager.loadErrorJson('createAliasStatus', 0)
+
+            if ACLManager.checkSiteName(aliasDomain, admin, currentACL, masterDomain=self.domain) == 0:
+                data_ret = {'status': 0, 'createAliasStatus': 0, 'error_message': ACLManager.siteNameError(aliasDomain)}
+                json_data = json.dumps(data_ret)
+                return HttpResponse(json_data)
 
             sslpath = "/home/" + self.domain + "/public_html"
 

@@ -27,6 +27,7 @@ from plogical.processUtilities import ProcessUtilities
 from plogical.httpProc import httpProc
 from plogical.panelUserNames import existing_file_for_user, file_for_user
 from plogical.dnsRecordContent import record_priority, srv_record_content, mx_record_content
+from plogical.zoneOwnership import check_record_name, creation_refusal, nameserver_refusal, zone_name
 
 class DNSManager:
     defaultNameServersPath = '/home/cyberpanel/defaultNameservers'
@@ -69,11 +70,17 @@ class DNSManager:
                 return ACLManager.loadErrorJson('NSCreation', 0)
 
 
-            domainForNS = data['domainForNS']
+            domainForNS = zone_name(data['domainForNS'])
             ns1 = data['ns1']
             ns2 = data['ns2']
             firstNSIP = data['firstNSIP']
             secondNSIP = data['secondNSIP']
+
+            refusal = nameserver_refusal(domainForNS, admin, currentACL)
+            if refusal is not None:
+                raise ValueError(refusal)
+            check_record_name(ns1, domainForNS, currentACL)
+            check_record_name(ns2, domainForNS, currentACL)
 
             DNS.dnsTemplate(domainForNS, admin)
 
@@ -135,7 +142,11 @@ class DNSManager:
             if ACLManager.currentContextPermission(currentACL, 'createDNSZone') == 0:
                 return ACLManager.loadErrorJson('zoneCreation', 0)
 
-            zoneDomain = data['zoneDomain']
+            zoneDomain = zone_name(data['zoneDomain'])
+
+            refusal = creation_refusal(zoneDomain, admin, currentACL)
+            if refusal is not None:
+                raise ValueError(refusal)
 
             newZone = Domains(admin=admin, name=zoneDomain, type="MASTER")
             newZone.save()
@@ -277,33 +288,24 @@ class DNSManager:
                 return ACLManager.loadErrorJson()
 
             zone = Domains.objects.get(name=zoneDomain)
-            value = ""
+
+            if recordName == "@":
+                value = zoneDomain
+            ## An SOA or NS record is sent with its full name.
+            elif recordType in ("SOA", "NS") or match(
+                    r'([\da-z\.-]+\.[a-z\.]{2,12}|[\d\.]+)([\/:?=&#]{1}[\da-z\.-]+)*[\/\?]?', recordName, M | I):
+                value = recordName
+            else:
+                value = recordName + "." + zoneDomain
+            check_record_name(value, zoneDomain, currentACL)
 
             if recordType == "A":
 
                 recordContentA = data['recordContentA']  ## IP or pointing value
 
-                if recordName == "@":
-                    value = zoneDomain
-                ## re.match
-                elif match(r'([\da-z\.-]+\.[a-z\.]{2,12}|[\d\.]+)([\/:?=&#]{1}[\da-z\.-]+)*[\/\?]?', recordName,
-                           M | I):
-                    value = recordName
-                else:
-                    value = recordName + "." + zoneDomain
-
                 DNS.createDNSRecord(zone, value, recordType, recordContentA, 0, ttl)
 
             elif recordType == "MX":
-
-                if recordName == "@":
-                    value = zoneDomain
-                ## re.match
-                elif match(r'([\da-z\.-]+\.[a-z\.]{2,12}|[\d\.]+)([\/:?=&#]{1}[\da-z\.-]+)*[\/\?]?', recordName,
-                           M | I):
-                    value = recordName
-                else:
-                    value = recordName + "." + zoneDomain
 
                 priority = record_priority(data.get('priority'))
                 recordContentMX = mx_record_content(data['recordContentMX'], priority)
@@ -312,29 +314,11 @@ class DNSManager:
 
             elif recordType == "AAAA":
 
-                if recordName == "@":
-                    value = zoneDomain
-                ## re.match
-                elif match(r'([\da-z\.-]+\.[a-z\.]{2,12}|[\d\.]+)([\/:?=&#]{1}[\da-z\.-]+)*[\/\?]?', recordName,
-                           M | I):
-                    value = recordName
-                else:
-                    value = recordName + "." + zoneDomain
-
                 recordContentAAAA = data['recordContentAAAA']  ## IP or pointing value
 
                 DNS.createDNSRecord(zone, value, recordType, recordContentAAAA, 0, ttl)
 
             elif recordType == "CNAME":
-
-                if recordName == "@":
-                    value = zoneDomain
-                ## re.match
-                elif match(r'([\da-z\.-]+\.[a-z\.]{2,12}|[\d\.]+)([\/:?=&#]{1}[\da-z\.-]+)*[\/\?]?', recordName,
-                           M | I):
-                    value = recordName
-                else:
-                    value = recordName + "." + zoneDomain
 
                 recordContentCNAME = data['recordContentCNAME']  ## IP or pointing value
 
@@ -342,29 +326,11 @@ class DNSManager:
 
             elif recordType == "SPF":
 
-                if recordName == "@":
-                    value = zoneDomain
-                ## re.match
-                elif match(r'([\da-z\.-]+\.[a-z\.]{2,12}|[\d\.]+)([\/:?=&#]{1}[\da-z\.-]+)*[\/\?]?', recordName,
-                           M | I):
-                    value = recordName
-                else:
-                    value = recordName + "." + zoneDomain
-
                 recordContentSPF = data['recordContentSPF']  ## IP or pointing value
 
                 DNS.createDNSRecord(zone, value, recordType, recordContentSPF, 0, ttl)
 
             elif recordType == "TXT":
-
-                if recordName == "@":
-                    value = zoneDomain
-                ## re.match
-                elif match(r'([\da-z\.-]+\.[a-z\.]{2,12}|[\d\.]+)([\/:?=&#]{1}[\da-z\.-]+)*[\/\?]?', recordName,
-                           M | I):
-                    value = recordName
-                else:
-                    value = recordName + "." + zoneDomain
 
                 recordContentTXT = data['recordContentTXT']  ## IP or pointing value
 
@@ -374,7 +340,7 @@ class DNSManager:
 
                 recordContentSOA = data['recordContentSOA']
 
-                DNS.createDNSRecord(zone, recordName, recordType, recordContentSOA, 0, ttl)
+                DNS.createDNSRecord(zone, value, recordType, recordContentSOA, 0, ttl)
 
             elif recordType == "NS":
 
@@ -389,18 +355,9 @@ class DNSManager:
                 else:
                     recordContentNS = recordContentNS + "." + zoneDomain
 
-                DNS.createDNSRecord(zone, recordName, recordType, recordContentNS, 0, ttl)
+                DNS.createDNSRecord(zone, value, recordType, recordContentNS, 0, ttl)
 
             elif recordType == "SRV":
-
-                if recordName == "@":
-                    value = zoneDomain
-                ## re.match
-                elif match(r'([\da-z\.-]+\.[a-z\.]{2,12}|[\d\.]+)([\/:?=&#]{1}[\da-z\.-]+)*[\/\?]?', recordName,
-                           M | I):
-                    value = recordName
-                else:
-                    value = recordName + "." + zoneDomain
 
                 ## The content is weight, port and target. The priority has its own field.
 
@@ -410,14 +367,6 @@ class DNSManager:
                 DNS.createDNSRecord(zone, value, recordType, recordContentSRV, priority, ttl)
 
             elif recordType == "CAA":
-                if recordName == "@":
-                    value = zoneDomain
-                ## re.match
-                elif match(r'([\da-z\.-]+\.[a-z\.]{2,12}|[\d\.]+)([\/:?=&#]{1}[\da-z\.-]+)*[\/\?]?', recordName,
-                           M | I):
-                    value = recordName
-                else:
-                    value = recordName + "." + zoneDomain
                 recordContentCAA = data['recordContentCAA']  ## IP or pointing value
                 DNS.createDNSRecord(zone, value, recordType, recordContentCAA, 0, ttl)
 
@@ -460,6 +409,7 @@ class DNSManager:
                 return ACLManager.loadErrorJson()
 
             if data['nameNow'] != None:
+                check_record_name(data['nameNow'], zone.name, currentACL)
                 record.name = data['nameNow']
 
             if data['ttlNow'] != None:
@@ -730,7 +680,7 @@ class DNSManager:
             admin = Administrator.objects.get(pk=userID)
             self.admin = admin
 
-            if ACLManager.checkOwnershipZone(zoneDomain, admin, currentACL) == 1:
+            if ACLManager.checkOwnershipZone(zoneDomain, admin, currentACL, ownCloudFlare=True) == 1:
                 pass
             else:
                 return ACLManager.loadErrorJson()
@@ -836,7 +786,7 @@ class DNSManager:
             admin = Administrator.objects.get(pk=userID)
             self.admin = admin
 
-            if ACLManager.checkOwnershipZone(zoneDomain, admin, currentACL) == 1:
+            if ACLManager.checkOwnershipZone(zoneDomain, admin, currentACL, ownCloudFlare=True) == 1:
                 pass
             else:
                 return ACLManager.loadErrorJson()
@@ -886,7 +836,7 @@ class DNSManager:
 
             admin = Administrator.objects.get(pk=userID)
             self.admin = admin
-            if ACLManager.checkOwnershipZone(zoneDomain, admin, currentACL) == 1:
+            if ACLManager.checkOwnershipZone(zoneDomain, admin, currentACL, ownCloudFlare=True) == 1:
                 pass
             else:
                 return ACLManager.loadErrorJson()
@@ -1111,7 +1061,7 @@ class DNSManager:
             admin = Administrator.objects.get(pk=userID)
             self.admin = admin
 
-            if ACLManager.checkOwnershipZone(zoneDomain, admin, currentACL) == 1:
+            if ACLManager.checkOwnershipZone(zoneDomain, admin, currentACL, ownCloudFlare=True) == 1:
                 pass
             else:
                 return ACLManager.loadErrorJson()
