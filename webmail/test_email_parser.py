@@ -1,6 +1,8 @@
 import unittest
 from urllib.parse import parse_qs, urlparse
 
+from bs4 import BeautifulSoup, NavigableString
+
 from webmail.services.email_parser import EmailParser
 from webmail.services.imap_client import IMAPClient
 
@@ -126,3 +128,24 @@ class HtmlSanitizationTests(unittest.TestCase):
 
         self.assertNotIn('onerror', reparsed.lower())
         self.assertNotIn('<noscript', reparsed.lower())
+
+    def test_only_elements_and_plain_text_are_kept(self):
+        sanitized = EmailParser.sanitize_html(
+            '<!DOCTYPE html><html><body><p>First</p>'
+            '<!-- dropped --><![CDATA[ dropped ]]><?note dropped?><!NOTE dropped>'
+            '<div>Second<!-- dropped --><?note dropped?><b>Third</b></div></body></html>'
+        )
+
+        self.assertEqual('<p>First</p><div>Second<b>Third</b></div>', sanitized)
+        self.assertEqual({NavigableString}, {
+            type(node) for node in BeautifulSoup(sanitized, 'html.parser').find_all(string=True)})
+
+    def test_ordinary_message_is_unchanged(self):
+        message = (
+            '<div align="center"><h2>Invoice 12</h2><p>Prices &amp; terms: 1 &lt; 2</p>'
+            '<table border="1"><tbody><tr><td colspan="2">Total</td></tr></tbody></table>'
+            '<ul><li>One</li><li>Two</li></ul><pre>a  b</pre>'
+            '<img alt="Logo" src="cid:logo@example.net" width="40"/></div>'
+        )
+
+        self.assertEqual(message, EmailParser.sanitize_html(message))
