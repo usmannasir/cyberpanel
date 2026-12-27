@@ -142,6 +142,11 @@ class StatusTextTests(unittest.TestCase):
 
     def test_a_used_up_quota_is_recognised_in_what_a_command_printed(self):
         self.assertTrue(out_of_quota("tar: wp-content/a.jpg: Cannot write: Disk quota exceeded\n"))
+        # What an export of the database prints when the dump does not fit.
+        self.assertTrue(out_of_quota('mariadb-dump: Got errno 122 on write\n'))
+        self.assertTrue(out_of_quota('mysqldump: Got errno 122 on write'))
+        self.assertFalse(out_of_quota('mariadb-dump: Got errno 28 on write'))
+        self.assertFalse(out_of_quota('mariadb-dump: Got errno 1229 on write'))
         self.assertFalse(out_of_quota('tar: Unexpected EOF in archive'))
         self.assertFalse(out_of_quota(None))
 
