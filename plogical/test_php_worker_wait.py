@@ -132,17 +132,43 @@ class PHPWorkerWaitTests(unittest.TestCase):
         self.assertEqual([], self.events)
         self.assertTrue(self.user_exists and self.group_exists)
 
-    def test_unknown_executable_fails_without_wait_or_delete(self):
-        self.frames = [{'41': worker(executable='/usr/bin/python3')}]
-        with self.assertRaisesRegex(RuntimeError, 'other than a normal PHP worker'):
-            self.helper()
-        self.assertEqual([], self.events + self.sleeps)
+    def test_another_program_is_waited_for_then_named_and_never_ended(self):
+        for frame in ({'41': worker(executable='/usr/bin/python3')},
+                      {'40': worker(), '41': worker(executable='/usr/bin/python3')},
+                      {'41': worker(executable='/usr/lib/systemd/systemd-other')},
+                      {'41': worker(executable='/home/fixture.test/lib/systemd/systemd')}):
+            with self.subTest(frame=frame):
+                self.now, self.frames = 0, [frame]
+                self.sleeps.clear()
+                with self.assertRaisesRegex(RuntimeError, 'still running after 60 seconds .*%s, process 41'
+                                            % frame['41']['executable']):
+                    self.helper()
+                self.assertEqual(60, sum(self.sleeps))
+                self.assertEqual([], self.events)
+                self.assertTrue(self.user_exists and self.group_exists)
 
-    def test_normal_and_unknown_processes_fail_without_delete(self):
-        self.frames = [{'41': worker(), '42': worker(executable='/bin/sh')}]
-        with self.assertRaises(RuntimeError):
-            self.helper()
-        self.assertEqual([], self.events + self.sleeps)
+    def test_a_program_that_ends_in_time_does_not_stop_the_deletion(self):
+        self.frames = [{'41': worker(executable='/usr/bin/bash')}] * 3 + [{}]
+        self.assertEqual(1, self.helper())
+        self.assertEqual(3, len(self.sleeps))
+        self.assertEqual([self.user_command, 'groupdel ' + self.username], self.events)
+
+    def test_the_systemd_manager_of_this_account_is_ended_once(self):
+        # AlmaLinux keeps it after a cron job of the user, sometimes for months.
+        stop = 'systemctl --no-block stop user@1011.service'
+        for executable in ('/usr/lib/systemd/systemd', '/lib/systemd/systemd', '/usr/lib/systemd/systemd (deleted)'):
+            with self.subTest(executable=executable):
+                pair = {'41': worker(executable=executable), '42': worker(executable=executable)}
+                self.frames, self.frame_index = [pair, pair, {}], 0
+                self.user_exists = self.group_exists = True
+                self.events.clear()
+                self.assertEqual(1, self.helper())
+                self.assertEqual([stop, self.user_command, 'groupdel ' + self.username], self.events)
+
+    def test_the_manager_of_another_user_is_left_alone(self):
+        self.frames = [{'41': worker(uids=(998,) * 4, gids=(998,) * 4, executable='/usr/lib/systemd/systemd')}]
+        self.assertEqual(1, self.helper())
+        self.assertEqual([self.user_command, 'groupdel ' + self.username], self.events)
 
     def test_mixed_real_effective_saved_or_fs_ids_fail(self):
         for field in ('uids', 'gids'):
@@ -194,9 +220,16 @@ class PHPWorkerWaitTests(unittest.TestCase):
         for failure in ('status_error', 'exe_error'):
             with self.subTest(failure=failure):
                 self.frames = [{'41': worker(**{failure: FileNotFoundError('fixture')})}]
+                self.now, before = 0, len(self.sleeps)
                 with self.assertRaisesRegex(RuntimeError, 'live process metadata'):
                     self.helper()
-                self.assertEqual([], self.events + self.sleeps)
+                self.assertEqual(60, sum(self.sleeps[before:]))
+                self.assertEqual([], self.events)
+
+    def test_a_process_seen_while_it_ends_does_not_stop_the_deletion(self):
+        self.frames = [{'41': worker(exe_error=FileNotFoundError('fixture'))}, {}]
+        self.assertEqual(1, self.helper())
+        self.assertEqual(1, len(self.sleeps))
 
     def test_process_exit_between_reads_can_finish_without_wait(self):
         self.frames = [{'41': worker(exe_error=FileNotFoundError('fixture'), exited=True)}]
@@ -211,14 +244,20 @@ class PHPWorkerWaitTests(unittest.TestCase):
 
     def test_untrusted_replaced_or_deleted_php_executable_is_failure(self):
         for changes in ({'owner': 1011}, {'mode': stat.S_IFREG | 0o777},
-                        {'mode': stat.S_IFREG | 0o644}, {'installed_inode': 99},
-                        {'executable': PHP + ' (deleted)'},
-                        {'executable': '/tmp/lsphp82/bin/lsphp'}):
+                        {'mode': stat.S_IFREG | 0o644}, {'installed_inode': 99}):
             with self.subTest(changes=changes):
                 self.frames = [{'41': worker(**changes)}]
                 with self.assertRaises(RuntimeError):
                     self.helper()
                 self.assertEqual([], self.events + self.sleeps)
+
+    def test_php_from_elsewhere_or_replaced_since_is_never_idle(self):
+        for executable in (PHP + ' (deleted)', '/tmp/lsphp82/bin/lsphp'):
+            with self.subTest(executable=executable):
+                self.now, self.frames = 0, [{'41': worker(executable=executable)}]
+                with self.assertRaisesRegex(RuntimeError, 'still running after 60 seconds'):
+                    self.helper()
+                self.assertEqual([], self.events)
 
     def test_reused_pid_is_not_one_verified_worker(self):
         self.frames = [{'41': worker(reused=True)}]

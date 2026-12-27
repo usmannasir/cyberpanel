@@ -386,6 +386,10 @@ class vhost:
     def _wait_for_php_workers(externalApp, account):
         # Detached PHP can outlive the vhost's graceful reload. Do not race
         # userdel against those workers, or terminate unrelated user jobs.
+        # Any other process of the account is waited for in the same way; the
+        # deletion used to stop half-way at once. Only the account's own
+        # systemd manager is ended: AlmaLinux keeps it after a cron job of
+        # this user, for ten seconds or, with systemd 239, for months.
         import re
         import stat
         import time
@@ -421,9 +425,11 @@ class vhost:
             return int(columns[19])
 
         deadline = time.monotonic() + 60
+        managerEnded = False
         while True:
             check_identity()
             busy = False
+            other = unreadable = None
             for pid in os.listdir('/proc'):
                 if not pid.isdigit():
                     continue
@@ -438,7 +444,14 @@ class vhost:
                         raise RuntimeError('Website Unix account has a process with unexpected user or group IDs.')
                     executable = os.readlink(path + '/exe')
                     if not re.fullmatch(r'/usr/local/lsws/lsphp[0-9]{2,3}/bin/lsphp', executable):
-                        raise RuntimeError('Website Unix account has a process other than a normal PHP worker.')
+                        busy = True
+                        if re.fullmatch(r'(?:/usr)?/lib/systemd/systemd(?: \(deleted\))?', executable):
+                            if not managerEnded:
+                                managerEnded = True
+                                ProcessUtilities.executioner(
+                                    'systemctl --no-block stop user@%d.service' % expected[1])
+                        other = '%s, process %s' % (executable, pid)
+                        continue
                     running = os.stat(path + '/exe')
                     installed = os.stat(executable)
                     if (not stat.S_ISREG(running.st_mode) or running.st_uid != 0
@@ -452,17 +465,24 @@ class vhost:
                     busy = True
                 except FileNotFoundError:
                     # A process may exit between proc reads. Missing metadata
-                    # on a still-existing process must not be treated as idle.
+                    # on a still-existing process must not be treated as idle:
+                    # it is one that is just ending, or it stays unreadable.
                     try:
                         os.stat(path)
                     except FileNotFoundError:
                         continue
-                    raise RuntimeError('Cannot verify live process metadata before account deletion.')
+                    busy = True
+                    unreadable = pid
             check_identity()
             if not busy:
                 return
             remaining = deadline - time.monotonic()
             if remaining <= 0:
+                if unreadable:
+                    raise RuntimeError('Cannot verify live process metadata before account deletion.')
+                if other:
+                    raise RuntimeError('A program of the website user is still running after 60 seconds (%s); '
+                                       'Unix account retained.' % other)
                 raise RuntimeError('Website PHP workers are still running after 60 seconds; Unix account retained.')
             time.sleep(min(1, remaining))
 

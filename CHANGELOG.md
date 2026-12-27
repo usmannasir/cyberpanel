@@ -727,6 +727,13 @@ changing anything and leave one copy of each Python package in the panel.
   SSH port, the hostname setup, the MariaDB upgrade page and parts of the
   mail filter and Roundcube setup. They used functions that the Python of
   these systems does not have.
+- Websites: deleting a website could stop half-way on AlmaLinux and related
+  systems when a cron job of the website had run before: its files and
+  databases were gone, but the website stayed in the list. The system keeps
+  a small service of the website user after such a job, for ten seconds or
+  for months. The deletion now ends that service, waits up to 60 seconds for
+  other programs of the website user, and names the program in the log if
+  one is still running after that.
 
 ## v3.0.21 (build 21) — 2026-11-25
 
