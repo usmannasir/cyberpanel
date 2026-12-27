@@ -42,12 +42,16 @@ function harness(parsed) {
         document: {
             getElementById: () => editor,
             createElement(name) {
-                const frame = {name, attributes: {}, style: {}, events: {},
+                const append = function(child) { child.parentNode = this; this.children.push(child); };
+                const frame = {name, attributes: {}, style: {}, events: {}, children: [], appendChild: append,
                     setAttribute(key, value) { this.attributes[key] = value; },
-                    addEventListener(key, callback) { this.events[key] = callback; }};
+                    addEventListener(key, callback) { this.events[key] = callback; },
+                    attachShadow() { return this.shadow = {children: [], appendChild: append}; },
+                    getContext: () => ({drawImage(...drawn) { frame.drawn = drawn; }})};
                 frames.push(frame);
                 return frame;
-            }
+            },
+            createTextNode: value => value
         },
         DOMParser: class { parseFromString(html, type) {
             assert.equal(type, 'text/html');
@@ -172,6 +176,51 @@ test('the frame follows its message and leaves nothing behind', () => {
     assert.equal(host.children.length, 0);
     host.destroy();
     assert.deepEqual(h.listeners, {});
+});
+
+test('for the paper the whole message stands beside its frame, made element by element', () => {
+    const h = harness();
+    const host = show(h, {body_html: '<p>Hello</p>'});
+    const frame = host.children[0];
+    h.listeners.beforeprint();
+    assert.equal(host.children.length, 1, 'nothing to print before the message is there');
+    const picture = Object.assign(element('img', {src: '/webmail/api/proxyImage?url=YQ==', alt: 'Logo'}),
+        {complete: true, naturalWidth: 4000, naturalHeight: 1000, width: 200});
+    const missing = Object.assign(element('img', {src: 'cid:a', alt: 'Photo'}), {complete: true, naturalWidth: 0});
+    frame.contentDocument = {body: tree([
+        element('p', {align: 'center', id: 'dropped'}, [text('Hello '), element('b', {}, [text('Carla')])]),
+        other(8, 'dropped'), element('object', {}, [text('dropped')]), picture, missing,
+        element('a', {href: 'https://example.net/a'}, [text('Open')]), element('a', {href: '/base/'}, [text('Panel')])
+    ])};
+    h.listeners.beforeprint();
+    assert.equal(host.children.length, 2);
+    const sheet = host.children[1], [style, message] = sheet.shadow.children;
+    assert.equal(sheet.className, 'wm-message-sheet');
+    assert.match(style.textContent, /\.message \{ display: flow-root/);
+    assert.match(style.textContent, /color: #000 !important/);
+    const [paragraph, canvas, alt, link, plain, ...more] = message.children;
+    assert.equal(more.length, 0);
+    assert.equal(paragraph.name, 'p');
+    assert.deepEqual(paragraph.attributes, {align: 'center'});
+    assert.equal(paragraph.children[0], 'Hello ');
+    assert.deepEqual([paragraph.children[1].name, paragraph.children[1].children[0]], ['b', 'Carla']);
+    assert.deepEqual([canvas.name, canvas.width, canvas.height, canvas.style.width], ['canvas', 2000, 500, '200px']);
+    assert.equal(canvas.drawn[0], picture);
+    assert.equal(alt, 'Photo');
+    assert.deepEqual(link.attributes, {href: 'https://example.net/a', target: '_blank', rel: 'noopener noreferrer'});
+    assert.deepEqual(plain.attributes, {});
+    h.listeners.beforeprint();
+    assert.equal(host.children.length, 2);
+    h.listeners.afterprint();
+    assert.deepEqual(host.children, [frame]);
+    h.listeners.beforeprint();
+    host.show({body_text: 'Next'});
+    assert.equal(host.children.length, 1);
+    host.destroy();
+    assert.deepEqual(h.listeners, {});
+    const css = read('static/webmail/webmail.css');
+    assert.match(css, /\.wm-message-sheet \{\s*display: none;/);
+    assert.match(css, /@media print \{\s*\.wm-read-body \.wm-message-sheet \{\s*display: block;/);
 });
 
 test('opening a message hands no trusted markup to the page', () => {

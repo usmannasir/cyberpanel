@@ -495,6 +495,21 @@
     background: transparent;
 }
 
+/* The message once more, for the paper only (wmMessageFrame makes it when printing starts). */
+.wm-read-body .wm-message-sheet {
+    display: none;
+}
+
+@media print {
+    .wm-read-body .wm-message-sheet {
+        display: block;
+    }
+
+    .wm-read-body .wm-message-frame:not(:last-child) {
+        display: none;
+    }
+}
+
 /* Compose View */
 .wm-compose-view {
     padding: 20px;
