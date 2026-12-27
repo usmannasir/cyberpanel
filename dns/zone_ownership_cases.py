@@ -297,6 +297,30 @@ class RecordNameTests(Accounts):
         self.assertEqual(1, self.call('submitZoneDeletion', self.first, {'zoneDomain': 'first.test'})['delete_status'])
 
 
+class ZoneDeletionTests(Accounts):
+    def delete(self, who, name):
+        with mock.patch.object(ACLManager, 'loadError', return_value=HttpResponse('{}')):
+            return self.call('submitZoneDeletion', who, {'zoneDomain': name}).get('delete_status')
+
+    def test_administrator_deletes_every_zone_the_page_lists(self):
+        self.zone('first.test', self.first)
+        self.zone('chief.test', self.admin)
+        for name in ACLManager.findAllDNSZones(self.rights(self.admin), self.admin.pk):
+            self.assertEqual(1, self.delete(self.admin, name), name)
+        self.assertEqual(0, Domains.objects.count())
+
+    def test_others_delete_their_own_and_their_users_zones_only(self):
+        for name, who in (('first.test', self.first), ('second.test', self.second), ('other.test', self.other)):
+            self.zone(name, who)
+        self.assertEqual([None, None], [self.delete(self.first, name) for name in ('second.test', 'other.test')])
+        self.assertEqual([1, 1], [self.delete(self.reseller, name) for name in ('first.test', 'second.test')])
+        self.assertEqual(['other.test'], list(Domains.objects.values_list('name', flat=True)))
+
+    def test_the_way_out_of_a_refused_name_is_named(self):
+        self.assertIn('Delete Zone', ACLManager.siteNameError('other.test', self.rights(self.admin)))
+        self.assertIn('Ask your administrator', ACLManager.siteNameError('other.test', self.rights(self.first)))
+
+
 class MailServiceTests(Accounts):
     def test_its_records_go_only_into_a_zone_of_the_account(self):
         self.zone('first.test', self.first)
