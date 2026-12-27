@@ -12,7 +12,16 @@ _BACKEND_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9 ._-]{0,127}$')
 _CONFIG_SECTION = re.compile(r'^\s*\[([^\]\r\n]+)\]\s*$', re.MULTILINE)
 _SNAPSHOT_ID = re.compile(r'[0-9a-f]{8,64}')
 _DATABASE_NAME = re.compile(r'[A-Za-z0-9_]{1,64}')
-_MAILBOX_NAME = re.compile(r'[^@\s]+')
+# Besides letters and digits, the signs a mailbox name may carry that mean
+# nothing in a path or on a command line.
+_MAILBOX_SIGNS = frozenset('!#%*+=?^_~.-')
+_SNAPSHOT_TIME = re.compile(r'[0-9TZ:.+ -]{1,40}')
+# Besides letters and digits, the signs of a path the restore page shows.
+_LISTED_PATH_SIGNS = frozenset(' /._@+,=~%#!^:()[]-')
+
+# What a backup records about the panel account that owns the website: who it
+# is. Nothing the account signs in with is written into a backup.
+BACKED_UP_OWNER_FIELDS = ('userName', 'firstName', 'lastName', 'email', 'type', 'owner', 'state')
 
 
 def rustic_repository(backend_name, domain):
@@ -102,12 +111,79 @@ def restore_command(repository, snapshot, path):
         repository, shlex.quote('%s:%s' % (snapshot_id(snapshot), path)), shlex.quote(path))
 
 
+def mailbox_name(name):
+    """Whether the part of an address before the @ can name a mailbox and its folder.
+
+    The name becomes one folder of the mail store and a word of the commands
+    that create it, so it is letters, digits and a few signs, and it does not
+    start with a dot.
+    """
+    return (isinstance(name, str) and 0 < len(name) <= 64 and not name.startswith('.')
+            and all(char.isalnum() or char in _MAILBOX_SIGNS for char in name))
+
+
 def own_mailbox(email, domain):
     """Whether a mailbox named in a restored configuration is this website's own."""
     if not isinstance(email, str) or not isinstance(domain, str) or email.count('@') != 1:
         return False
     name, _, mail_domain = email.partition('@')
-    return _MAILBOX_NAME.fullmatch(name) is not None and mail_domain.lower() == domain.lower()
+    return mailbox_name(name) and mail_domain.lower() == domain.lower()
+
+
+def own_dns_name(name, domain):
+    """Whether a DNS record named in a restored configuration lies in this website's own zone."""
+    if not isinstance(name, str) or not isinstance(domain, str) or not domain.strip('.'):
+        return False
+    name, domain = name.rstrip('.').lower(), domain.rstrip('.').lower()
+    return name == domain or name.endswith('.' + domain)
+
+
+def _listed_path(path, domain):
+    """Whether the restore page shows this path of a snapshot: one a restore can be asked for, in plain characters."""
+    try:
+        restore_target(path, domain)
+    except ValueError:
+        return False
+    return all(char.isalnum() or char in _LISTED_PATH_SIGNS for char in path)
+
+
+def listed_snapshots(groups, domain):
+    """What the restore page is given about the snapshots of a repository.
+
+    The repository belongs to the website's account, so everything in it is
+    that account's own text, and the page may be opened by somebody else. For
+    each snapshot the page gets the identifier, the time and the paths a
+    restore can be asked for, and nothing else. A value that is not plainly
+    one of these is left out.
+
+    rustic lists snapshots in groups: older versions as [key, snapshots],
+    current ones as {"group_key": key, "snapshots": snapshots}. Both are read,
+    and the page always gets the first form.
+    """
+    snapshots = []
+    for group in groups if isinstance(groups, list) else []:
+        if isinstance(group, dict):
+            members = group.get('snapshots')
+        elif isinstance(group, list) and len(group) == 2:
+            members = group[1]
+        else:
+            continue
+        if not isinstance(members, list):
+            continue
+        for snapshot in members:
+            if not isinstance(snapshot, dict):
+                continue
+            try:
+                identifier = snapshot_id(snapshot.get('id'))
+            except ValueError:
+                continue
+            taken = snapshot.get('time')
+            if not isinstance(taken, str) or _SNAPSHOT_TIME.fullmatch(taken) is None:
+                taken = ''
+            paths = snapshot.get('paths')
+            paths = [path for path in paths if _listed_path(path, domain)] if isinstance(paths, list) else []
+            snapshots.append({'id': identifier, 'time': taken, 'paths': paths})
+    return [[{}, snapshots]] if snapshots else []
 
 
 SCHEDULE_FREQUENCIES = ('30 Minutes', '1 Hour', '6 Hours', '12 Hours', '1 Day', '3 Days', '1 Week')

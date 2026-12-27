@@ -15,7 +15,7 @@ from plogical.Backupsv2 import CPBackupsV2
 from plogical.CyberCPLogFileWriter import CyberCPLogFileWriter as logging
 from plogical.acl import ACLManager
 from plogical.premiumEntitlements import premium_entitlement_required
-from plogical.backupV2Repository import repository_names
+from plogical.backupV2Repository import listed_snapshots, repository_names
 from plogical.httpProc import httpProc
 from plogical.processUtilities import ProcessUtilities as pu
 from plogical.virtualHostUtilities import virtualHostUtilities as vhu
@@ -959,6 +959,10 @@ def CreateV2BackupButton(request):
         currentACL = ACLManager.loadedACL(userID)
         admin = Administrator.objects.get(pk=userID)
 
+        # The Backup V2 pages ask for "Create Backup"; so does what they send.
+        if currentACL['admin'] != 1 and currentACL.get('createBackup') != 1:
+            return ACLManager.loadErrorJson('installStatus', 0)
+
         if ACLManager.checkOwnership(Selectedwebsite, admin, currentACL) == 1:
             pass
         else:
@@ -1022,6 +1026,10 @@ def RestorePathV2(request):
         currentACL = ACLManager.loadedACL(userID)
         admin = Administrator.objects.get(pk=userID)
 
+        # The Backup V2 pages ask for "Create Backup"; so does what they send.
+        if currentACL['admin'] != 1 and currentACL.get('createBackup') != 1:
+            return ACLManager.loadErrorJson('installStatus', 0)
+
         if ACLManager.checkOwnership(str(Selectedwebsite), admin, currentACL) == 1:
             pass
         else:
@@ -1067,6 +1075,10 @@ def DeleteSnapshotV2Final(request):
         currentACL = ACLManager.loadedACL(userID)
         admin = Administrator.objects.get(pk=userID)
 
+        # The Backup V2 pages ask for "Create Backup"; so does what they send.
+        if currentACL['admin'] != 1 and currentACL.get('createBackup') != 1:
+            return ACLManager.loadErrorJson('installStatus', 0)
+
         if ACLManager.checkOwnership(str(Selectedwebsite), admin, currentACL) == 1:
             pass
         else:
@@ -1109,6 +1121,10 @@ def selectwebsiteRetorev2(request):
         currentACL = ACLManager.loadedACL(userID)
         admin = Administrator.objects.get(pk=userID)
 
+        # The Backup V2 pages ask for "Create Backup"; so does what they send.
+        if currentACL['admin'] != 1 and currentACL.get('createBackup') != 1:
+            return ACLManager.loadErrorJson('fetchStatus', 0)
+
         if ACLManager.checkOwnership(str(Selectedwebsite), admin, currentACL) == 1:
             pass
         else:
@@ -1147,6 +1163,10 @@ def ConfigureSftpV2Backup(request):
         #sshPort = data['sshPort']
         currentACL = ACLManager.loadedACL(userID)
         admin = Administrator.objects.get(pk=userID)
+
+        # The Backup V2 pages ask for "Create Backup"; so does what they send.
+        if currentACL['admin'] != 1 and currentACL.get('createBackup') != 1:
+            return ACLManager.loadErrorJson('fetchStatus', 0)
 
         if ACLManager.checkOwnership(str(Selectedwebsite), admin, currentACL) == 1:
             pass
@@ -1203,6 +1223,10 @@ def selectwebsiteCreatev2(request):
         currentACL = ACLManager.loadedACL(userID)
         admin = Administrator.objects.get(pk=userID)
 
+        # The Backup V2 pages ask for "Create Backup"; so does what they send.
+        if currentACL['admin'] != 1 and currentACL.get('createBackup') != 1:
+            return ACLManager.loadErrorJson('fetchStatus', 0)
+
         if ACLManager.checkOwnership(str(Selectedwebsite), admin, currentACL) == 1:
             pass
         else:
@@ -1216,7 +1240,8 @@ def selectwebsiteCreatev2(request):
         command = 'cat %s'%(path)
         CurrentContent = pu.outputExecutioner(command, obj.externalApp)
 
-        status, currentSchedules = CPBackupsV2.FetchCurrentSchedules(str(Selectedwebsite))
+        # The schedule file is found by the name the website is stored under.
+        status, currentSchedules = CPBackupsV2.FetchCurrentSchedules(obj.domain)
 
 
         matches = repository_names(CurrentContent)
@@ -1247,6 +1272,10 @@ def selectreporestorev2(request):
         currentACL = ACLManager.loadedACL(userID)
         admin = Administrator.objects.get(pk=userID)
 
+        # The Backup V2 pages ask for "Create Backup"; so does what they send.
+        if currentACL['admin'] != 1 and currentACL.get('createBackup') != 1:
+            return ACLManager.loadErrorJson('fetchStatus', 0)
+
         if ACLManager.checkOwnership(str(Selectedwebsite), admin, currentACL) == 1:
             pass
         else:
@@ -1261,6 +1290,9 @@ def selectreporestorev2(request):
         status, data = vm.FetchSnapShots()
 
         if status == 1:
+            # The repository is the website account's own: the page gets the
+            # snapshots' identifiers, times and restorable paths, as plain values.
+            data = listed_snapshots(data, vm.website.domain)
             final_json = json.dumps({'status': 1, 'fetchStatus': 1, 'error_message': "None", "data": data})
             return HttpResponse(final_json)
         else:
@@ -1296,11 +1328,17 @@ def DeleteScheduleV2(request):
         currentACL = ACLManager.loadedACL(userID)
         admin = Administrator.objects.get(pk=userID)
 
+        # The Backup V2 pages ask for "Create Backup"; so does what they send.
+        if currentACL['admin'] != 1 and currentACL.get('createBackup') != 1:
+            return ACLManager.loadErrorJson('fetchStatus', 0)
+
         if ACLManager.checkOwnership(str(Selectedwebsite), admin, currentACL) == 1:
             pass
         else:
             return ACLManager.loadError()
 
+        # The schedule file is found by the name the website is stored under.
+        Selectedwebsite = Websites.objects.get(domain=str(Selectedwebsite)).domain
 
         status, message = CPBackupsV2.DeleteSchedule(Selectedwebsite, repo, frequency, websiteData, websiteDatabases, websiteEmails)
 
@@ -1338,11 +1376,17 @@ def CreateScheduleV2(request):
         currentACL = ACLManager.loadedACL(userID)
         admin = Administrator.objects.get(pk=userID)
 
+        # The Backup V2 pages ask for "Create Backup"; so does what they send.
+        if currentACL['admin'] != 1 and currentACL.get('createBackup') != 1:
+            return ACLManager.loadErrorJson('fetchStatus', 0)
+
         if ACLManager.checkOwnership(str(Selectedwebsite), admin, currentACL) == 1:
             pass
         else:
             return ACLManager.loadError()
 
+        # The schedule file is found by the name the website is stored under.
+        Selectedwebsite = Websites.objects.get(domain=str(Selectedwebsite)).domain
 
         status, message = CPBackupsV2.CreateScheduleV2(Selectedwebsite, repo, frequency, websiteData, websiteDatabases, websiteEmails, retention)
 
@@ -1371,16 +1415,21 @@ def DeleteV2BackupButton(request):
         currentACL = ACLManager.loadedACL(userID)
         admin = Administrator.objects.get(pk=userID)
 
+        # The Backup V2 pages ask for "Create Backup"; so does what they send.
+        if currentACL['admin'] != 1 and currentACL.get('createBackup') != 1:
+            return ACLManager.loadErrorJson('fetchStatus', 0)
+
         if ACLManager.checkOwnership(str(Selectedwebsite), admin, currentACL) == 1:
             pass
         else:
             return ACLManager.loadError()
 
 
-        obj = Websites.objects.get(domain=Selectedwebsite)
+        obj = Websites.objects.get(domain=str(Selectedwebsite))
         usr= obj.externalApp
 
-        status, message = CPBackupsV2.DeleteRepoScheduleV2(Selectedwebsite, repo, usr)
+        # The storage settings are found by the name the website is stored under.
+        status, message = CPBackupsV2.DeleteRepoScheduleV2(obj.domain, repo, usr)
 
         if status == 1:
             final_dic = {'status': 1, 'error_message': message}

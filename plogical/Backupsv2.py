@@ -19,9 +19,11 @@ import plogical.mysqlUtilities as mysqlUtilities
 from plogical import databaseAccounts
 from plogical import databaseGrants
 from plogical.backupV2Repository import (
+    BACKED_UP_OWNER_FIELDS,
     database_name_from_snapshot_path,
     forget_selection,
     schedule_entry,
+    own_dns_name,
     own_mailbox,
     rclone_section,
     remove_section_command,
@@ -81,7 +83,9 @@ class CPBackupsV2(multi.Thread):
         self.ConfigFilePath = f'{self.LocalRclonePath}/rclone.conf'
 
         reponame = self.data['BackendName']
-        self.repo = rustic_repository(reponame, self.data['domain'])
+        # The name in the request only finds the website; paths are made from
+        # the name the website is stored under.
+        self.repo = rustic_repository(reponame, self.website.domain)
         if reponame != 'local':
             try:
                 command = 'rclone config dump'
@@ -273,6 +277,34 @@ class CPBackupsV2(multi.Thread):
                 "%m.%d.%Y_%H-%M-%S") + ":INFO] " + message + "\n")
             file.close()
 
+    def WriteConfig(self, content):
+        """Put the settings file of this backup into the work folder as the website's own account.
+
+        The work folder belongs to the website's account between backups.
+        Nothing in it is written, given away or changed with privilege: the
+        panel writes a private file of its own, gives that file to the
+        website's account, and that account copies it into place.
+        """
+        from plogical.acl import ACLManager
+        from plogical.fileSystemSecurity import write_shared_temp_file
+        user = self.website.externalApp
+        target = shlex.quote(f'{self.FinalPathRuctic}/config.json')
+
+        command = f'chown {user}:{user} {self.FinalPathRuctic}'
+        ProcessUtilities.executioner(command)
+
+        ACLManager.CreateSecureDir()
+        tempPath = write_shared_temp_file(content, 0o600)
+        try:
+            command = 'chown %s:%s %s' % (user, user, tempPath)
+            ProcessUtilities.executioner(command)
+            # Whatever lies where the file goes is removed, and the file
+            # written, by the website's account only.
+            ProcessUtilities.outputExecutioner('rm -rf %s' % target, user, True)
+            ProcessUtilities.outputExecutioner('install -m 600 %s %s' % (shlex.quote(tempPath), target), user, True)
+        finally:
+            ProcessUtilities.executioner('rm -f %s' % tempPath)
+
     ## parent is used to link this snapshot with master snapshot
     def BackupConfig(self):
         ### Backup config file to rustic
@@ -280,15 +312,18 @@ class CPBackupsV2(multi.Thread):
         command = f'chown {self.website.externalApp}:{self.website.externalApp} {self.FinalPathRuctic}'
         ProcessUtilities.executioner(command)
 
+        # The repository lies in the website's home or in its own storage. It
+        # is created by the website's account, and the command is given to that
+        # account the same way from the panel and from the scheduled job,
+        # whatever the website is called.
         command = f'rustic init -r {self.repo} --password ""'
-        ProcessUtilities.executioner(command, self.website.externalApp)
+        ProcessUtilities.outputExecutioner(command, self.website.externalApp, True)
 
         # command = f'chown cyberpanel:cyberpanel {self.FinalPathRuctic}'
         # ProcessUtilities.executioner(command)
 
-        command = f'chown {self.website.externalApp}:{self.website.externalApp} {self.FinalPathRuctic}/config.json'
-        ProcessUtilities.executioner(command)
-
+        # The settings file was written by the website's account (WriteConfig)
+        # and is read by it here; it is never given away with privilege.
         command = f'rustic -r {self.repo} backup {self.FinalPathRuctic}/config.json --json --password "" 2>/dev/null'
         status, result = ProcessUtilities.outputExecutioner(command, self.website.externalApp, True, None, True)
 
@@ -309,9 +344,6 @@ class CPBackupsV2(multi.Thread):
             except BaseException as msg:
                 self.UpdateStatus(f'Backup failed as no snapshot id found, error: {str(msg)}', CPBackupsV2.FAILED)
                 return 0
-
-            command = f'chown cyberpanel:cyberpanel {self.FinalPathRuctic}/config.json'
-            ProcessUtilities.executioner(command)
 
             return 1
         else:
@@ -423,11 +455,10 @@ class CPBackupsV2(multi.Thread):
                     Config = {'MainWebsite': model_to_dict(self.website,
                                                            fields=['domain', 'adminEmail', 'phpSelection', 'state',
                                                                    'config'])}
-                    Config['admin'] = model_to_dict(self.website.admin,
-                                                    fields=['userName', 'password', 'firstName', 'lastName',
-                                                            'email', 'type', 'owner', 'token', 'api', 'securityLevel',
-                                                            'state', 'initself.websitesLimit', 'twoFA', 'secretKey',
-                                                            'config'])
+                    # The backup lies in the website's own storage, where the
+                    # website's account reads it: it says who owns the website
+                    # and holds nothing that account signs in to the panel with.
+                    Config['admin'] = model_to_dict(self.website.admin, fields=list(BACKED_UP_OWNER_FIELDS))
                     Config['acl'] = model_to_dict(self.website.admin.acl)
 
                     ### Child domains to config
@@ -520,15 +551,7 @@ class CPBackupsV2(multi.Thread):
                     # command = f"echo '{json.dumps(Config)}' > {self.FinalPath}/config.json"
                     # ProcessUtilities.executioner(command, self.website.externalApp, True)
 
-                    command = f'chown cyberpanel:cyberpanel {self.FinalPathRuctic}/config.json'
-                    ProcessUtilities.executioner(command)
-
-                    WriteToFile = open(f'{self.FinalPathRuctic}/config.json', 'w')
-                    WriteToFile.write(json.dumps(Config))
-                    WriteToFile.close()
-
-                    command = f"chmod 600 {self.FinalPathRuctic}/config.json"
-                    ProcessUtilities.executioner(command)
+                    self.WriteConfig(json.dumps(Config))
 
                     if self.BackupConfig() == 0:
                         return 0
@@ -610,8 +633,9 @@ class CPBackupsV2(multi.Thread):
         # command = f'chown {self.website.externalApp}:{self.website.externalApp} {self.FinalPathRuctic}'
         # ProcessUtilities.executioner(command)
 
+        # Created by the website's account, in the scheduled job too (see BackupConfig).
         command = f'rustic init -r {self.repo} --password ""'
-        ProcessUtilities.executioner(command, self.website.externalApp)
+        ProcessUtilities.outputExecutioner(command, self.website.externalApp, True)
 
         command = f'chown cyberpanel:cyberpanel {self.FinalPathRuctic}'
         ProcessUtilities.executioner(command)
@@ -689,8 +713,9 @@ class CPBackupsV2(multi.Thread):
         # command = f'chown {self.website.externalApp}:{self.website.externalApp} {self.FinalPathRuctic}'
         # ProcessUtilities.executioner(command)
 
+        # Created by the website's account, in the scheduled job too (see BackupConfig).
         command = f'rustic init -r {self.repo} --password ""'
-        ProcessUtilities.executioner(command, self.website.externalApp)
+        ProcessUtilities.outputExecutioner(command, self.website.externalApp, True)
 
         source = f'/home/{self.website.domain}'
 
@@ -740,8 +765,9 @@ class CPBackupsV2(multi.Thread):
         # command = f'chown {self.website.externalApp}:{self.website.externalApp} {self.FinalPathRuctic}'
         # ProcessUtilities.executioner(command)
 
+        # Created by the website's account, in the scheduled job too (see BackupConfig).
         command = f'rustic init -r {self.repo} --password ""'
-        ProcessUtilities.executioner(command, self.website.externalApp)
+        ProcessUtilities.outputExecutioner(command, self.website.externalApp, True)
 
         # command = f'chown {self.website.externalApp}:{self.website.externalApp} {self.FinalPathRuctic}/config.json'
         # ProcessUtilities.executioner(command)
@@ -829,6 +855,10 @@ class CPBackupsV2(multi.Thread):
                 from plogical.dnsUtilities import DNS
 
                 for record in ConfigContent['DNSRecords']:
+                    # The configuration comes out of the customer's own backup:
+                    # it may only name records of this website's own zone.
+                    if not own_dns_name(record['name'], self.website.domain):
+                        continue
                     DNS.createDNSRecord(zone, record['name'], record['type'], record['content'], 0, record['ttl'])
             except BaseException as msg:
                 self.UpdateStatus(f'Error in RestoreConfig while restoring dns config. Error: {str(msg)}',

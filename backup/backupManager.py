@@ -2034,6 +2034,10 @@ class BackupManager:
             currentACL = ACLManager.loadedACL(userID)
             admin = Administrator.objects.get(pk=userID)
 
+            # The Backup V2 pages ask for "Create Backup"; so does what they send.
+            if currentACL['admin'] != 1 and currentACL.get('createBackup') != 1:
+                return ACLManager.loadErrorJson('abort', 1)
+
             if ACLManager.checkOwnership(domain, admin, currentACL) == 1:
                 pass
             else:

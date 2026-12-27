@@ -1538,35 +1538,18 @@ app.controller('restorev2backupoage', function ($scope, $http, $timeout, $compil
 
                 var snapshots = response.data.data
 
+                // What a repository says about its snapshots is the website
+                // account's own text. It is shown as text and handed to the
+                // buttons as values; it is never made into markup.
+                var list = document.getElementById('listsnapshots');
+
                 for (var i = 0; i < snapshots.length; i++) {
                     for (var j = 0; j < snapshots[i][1].length; j++) {
-                        var tml = '<tr style="">\n' +
-                            '  <td>' + snapshots[i][1][j].id + '</td>' +
-                            '  <td>' + snapshots[i][1][j].time + '</td>' +
-                            '  <td><button ng-click=\'DeleteSnapshotBackupsv2("' + snapshots[i][1][j].id + '","' + snapshots[i][1][j].paths[k] + '")\'  type="button" class="btn btn-danger">Delete</button></td>\n' +
-                            '</tr>' +
-                            '<tr style="border: none!important;"> <td colspan="2" style="display: inherit;max-height: 10px;background-color: transparent; border: none">\n' +
-                            '  <button id="' + snapshots[i][1][j].id + 'button" class="my-4 mx-4 btn " style="margin-bottom: 15px;margin-top: -8px;background-color: #161a69; color: white;border-radius: 6px" onclick=listpaths("' + snapshots[i][1][j].id + '","' + snapshots[i][1][j].id + 'button")>+</button>\n' +
-                            '</td></tr>' +
-                            '<tr style="border: none!important;">' +
-                            '  <td colspan="2" style="display: none;border: none"  id="' + snapshots[i][1][j].id + '">' +
-                            '    <table id="inside" style="margin: 0 auto; margin-bottom: 30px;border: 1px #ccc solid;">\n';
-
-                        for (var k = 0; k < snapshots[i][1][j].paths.length; k++) {
-                            tml += '<tr style="border-top: 1px #cccccc solid;display: flex;padding: 15px; justify-content: space-between;">\n' +
-                                '<td style="">' + snapshots[i][1][j].paths[k] + '</td>\n' +
-                                '<td style="">' +
-                                '<button id="' + snapshots[i][1][j].paths[k] + '" style="margin-inline: 30px; color: white!important; background-color: #3051be; border-radius: 6px;" class="btn" ng-click=\'RestorePathV2Model("' + snapshots[i][1][j].id + '","' + snapshots[i][1][j].paths[k] + '")\'>Restore</button></td>\n' +
-                                '</tr>\n';
+                        var rows = v2SnapshotRows(document, snapshots[i][1][j],
+                            $scope.DeleteSnapshotBackupsv2, $scope.RestorePathV2Model);
+                        for (var r = 0; r < rows.length; r++) {
+                            list.appendChild(rows[r]);
                         }
-
-                        tml += '</table>\n' +
-                            '</td>\n' +
-                            '</tr>\n' +
-                            '</tr>\n';
-                        var mp = $compile(tml)($scope);
-
-                        $('#listsnapshots').append(mp);
                     }
                 }
 
@@ -1962,6 +1945,86 @@ app.controller('ConfigureV2Backup', function ($scope, $http, $timeout) {
         }
     }
 });
+
+// The table rows of one snapshot on the Restore V2 Backups page. Every value
+// that comes from the repository is set as text or kept as a value of the
+// button it belongs to.
+function v2SnapshotRows(doc, snapshot, onDelete, onRestore) {
+    var id = String(snapshot.id);
+    var paths = snapshot.paths || [];
+
+    function element(name, style, text) {
+        var node = doc.createElement(name);
+        if (style) {
+            node.setAttribute('style', style);
+        }
+        if (text !== undefined) {
+            node.textContent = text;
+        }
+        return node;
+    }
+
+    function button(className, style, text, action) {
+        var node = element('button', style, text);
+        node.setAttribute('type', 'button');
+        node.className = className;
+        node.addEventListener('click', action);
+        return node;
+    }
+
+    function restoreAction(path) {
+        return function () {
+            onRestore(id, path);
+        };
+    }
+
+    var summary = element('tr');
+    summary.appendChild(element('td', '', id));
+    summary.appendChild(element('td', '', String(snapshot.time)));
+    var actions = element('td');
+    actions.appendChild(button('btn btn-danger', '', 'Delete', function () {
+        onDelete(id);
+    }));
+    summary.appendChild(actions);
+
+    var opener = element('tr', 'border: none!important;');
+    var openerCell = element('td', 'display: inherit;max-height: 10px;background-color: transparent; border: none');
+    openerCell.setAttribute('colspan', '2');
+    var toggle = button('my-4 mx-4 btn ',
+        'margin-bottom: 15px;margin-top: -8px;background-color: #161a69; color: white;border-radius: 6px', '+',
+        function () {
+            listpaths(id, id + 'button');
+        });
+    toggle.id = id + 'button';
+    openerCell.appendChild(toggle);
+    opener.appendChild(openerCell);
+
+    var details = element('tr', 'border: none!important;');
+    var detailsCell = element('td', 'display: none;border: none');
+    detailsCell.setAttribute('colspan', '2');
+    detailsCell.id = id;
+    var table = element('table', 'margin: 0 auto; margin-bottom: 30px;border: 1px #ccc solid;');
+    table.id = 'inside';
+    var body = element('tbody');
+
+    for (var k = 0; k < paths.length; k++) {
+        var path = String(paths[k]);
+        var row = element('tr', 'border-top: 1px #cccccc solid;display: flex;padding: 15px; justify-content: space-between;');
+        row.appendChild(element('td', '', path));
+        var restoreCell = element('td');
+        restoreCell.appendChild(button('btn',
+            'margin-inline: 30px; color: white!important; background-color: #3051be; border-radius: 6px;',
+            'Restore', restoreAction(path)));
+        row.appendChild(restoreCell);
+        body.appendChild(row);
+    }
+
+    table.appendChild(body);
+    detailsCell.appendChild(table);
+    details.appendChild(detailsCell);
+
+    return [summary, opener, details];
+}
 
 function listpaths(pathid, button) {
 

@@ -525,7 +525,51 @@ changing anything and leave one copy of each Python package in the panel.
   unchanged, and schedules made before this update keep running. The panel
   also accepts only its own configured backup destinations, a known
   frequency and a whole-number retention for a schedule. Reported by
-  Shalitha Madhuwantha.
+  Shalitha Madhuwantha (shalitha.me).
+- Security, Backup V2: a user whose role does not include "Create Backup"
+  could still back up, restore, schedule and delete the V2 backups of their
+  own websites by sending the pages' requests directly, although the pages
+  themselves were closed to them. Every Backup V2 request now asks for the
+  same permission as the pages, and looks a website's schedule and storage
+  settings up under the name the website is stored with.
+- Security, Backup V2: every backup put a copy of the panel account that
+  owns the website into the website's backup storage, including that
+  account's password hash, API token and two-factor secret. The website's
+  own system account, and anyone who can read the backup storage, could
+  read them. New backups hold only the account's user name, name, e-mail
+  address, role, owner and state. A restore never used the rest, so
+  backups made before this update restore as before. Backups made before
+  this update still hold the old copy: if other people can reach a
+  website's files or its backup storage, give the panel account that owns
+  the website a new password, and a new API token and two-factor secret if
+  it uses them.
+- Security, Backup V2: while making a backup, the panel changed who owns
+  the backup's settings file with administrator rights, and in scheduled
+  backups also wrote the file with them, inside a folder that is left to
+  the website's own system account after each backup. That account could
+  have misused this to reach files outside its own folders. The file is
+  now written by the website's own account, and the panel no longer writes
+  files or changes their owner inside that folder with administrator
+  rights.
+- Security, Backup V2: in scheduled backups, the command that prepares a
+  website's backup storage ran with administrator rights instead of as the
+  website's own account for websites with certain names. It now always
+  runs as the website's own account.
+- Security, Backup V2: the restore page put what a backup storage says
+  about its snapshots into the page without treating it as plain text. The
+  storage belongs to the website's own account, so its content could change
+  what the page did for an administrator who opened it. The panel now
+  passes on only the snapshots' identifiers, times and restorable paths,
+  and the page shows them as plain text.
+- Security, Backup V2: a restore re-creates the website's DNS records and
+  mailboxes from the settings file inside the backup. It now takes only
+  DNS records that lie in the website's own domain and mailboxes of that
+  domain with ordinary names, and skips any other DNS record or mailbox
+  named in the file.
+- Backup V2: the restore page lists a website's snapshots again on servers
+  with a current version of the backup program (rustic). Current rustic
+  versions describe their snapshots in a different layout, which the page
+  could not read, so there was nothing to choose a restore from.
 
 ## v3.0.21 (build 21) — 2026-11-25
 
