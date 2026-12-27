@@ -4,7 +4,7 @@ import re
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 
-from bs4 import BeautifulSoup, Comment, Doctype
+from bs4 import BeautifulSoup, NavigableString
 
 from .mime_utils import decode_mime_bytes, decode_mime_header
 
@@ -132,8 +132,12 @@ class EmailParser:
             return ''
 
         soup = BeautifulSoup(str(html), 'html.parser')
-        for node in soup.find_all(string=lambda value: isinstance(value, (Comment, Doctype))):
-            node.extract()
+        # Only elements and plain text stay. Every other kind of node (comments,
+        # declarations, instructions, marked sections and whatever a later parser
+        # adds) is its own subclass of the text class and is written out unescaped.
+        for node in list(soup.descendants):
+            if isinstance(node, NavigableString) and type(node) is not NavigableString:
+                node.extract()
 
         for tag in list(soup.find_all(True)):
             name = str(tag.name or '').lower()

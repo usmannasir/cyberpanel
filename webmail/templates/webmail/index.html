@@ -4,7 +4,7 @@
 {% block title %}{% trans "Webmail - CyberPanel" %}{% endblock %}
 {% block content %}
 
-<link rel="stylesheet" href="{% static 'webmail/webmail.css' %}?v=20261206-1">
+<link rel="stylesheet" href="{% static 'webmail/webmail.css' %}?v=20261227-1">
 
 <div class="webmail-container" ng-class="{'wm-reading': viewMode === 'read', 'wm-detail-active': viewMode !== 'list'}" ng-controller="webmailCtrl" ng-init="{% if standalone_webmail %}mailboxSignIn = true; {% endif %}init()">
 
@@ -202,7 +202,7 @@
                         </a>
                     </div>
                 </div>
-                <div class="wm-read-body" ng-bind-html="trustedBody"></div>
+                <div class="wm-read-body" wm-message-frame="openMsg"></div>
             </div>
 
             <!-- Compose View -->
@@ -546,6 +546,6 @@
     </div>
 </div>
 
-<script src="{% static 'webmail/webmail.js' %}?v=11"></script>
+<script src="{% static 'webmail/webmail.js' %}?v=12"></script>
 
 {% endblock %}

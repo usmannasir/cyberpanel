@@ -485,25 +485,14 @@
     overflow-wrap: break-word;
 }
 
-.wm-read-body img {
-    max-width: 100%;
-    height: auto;
-}
-
-.wm-read-body blockquote {
-    border-left: 3px solid var(--border-color);
-    margin: 8px 0;
-    padding: 4px 12px;
-    color: var(--text-secondary);
-}
-
-.wm-read-body pre {
-    white-space: pre-wrap;
-    word-wrap: break-word;
-    background: var(--bg-primary);
-    padding: 12px;
-    border-radius: 8px;
-    font-size: 13px;
+/* The message is a page of its own: the styles inside it are in webmail.js
+   (wmMessageFrame). This height is used until the message has been measured. */
+.wm-read-body .wm-message-frame {
+    display: block;
+    width: 100%;
+    height: 60vh;
+    border: 0;
+    background: transparent;
 }
 
 /* Compose View */

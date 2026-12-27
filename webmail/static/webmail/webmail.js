@@ -29,11 +29,191 @@ app.filter('wmDate', function() {
     };
 });
 
-app.filter('trustHtml', ['$sce', function($sce) {
-    return function(html) {
-        return $sce.trustAsHtml(html);
+// A message is written by somebody outside. The server has cleaned it already. It is
+// read once more here with this browser's own parser, in a document that is never
+// shown, and only the elements, attributes and addresses below are written out again.
+// Keep the two lists equal to SAFE_TAGS and SAFE_ATTRS in services/email_parser.py.
+var wmMessageMarkup = (function() {
+    var ELEMENTS = ('a abbr b blockquote br caption cite code col colgroup dd del details div dl dt ' +
+        'em figcaption figure h1 h2 h3 h4 h5 h6 hr i img ins li mark ol p pre q s small span strong ' +
+        'sub summary sup table tbody td tfoot th thead tr u ul wbr font center big').split(' ');
+    var ATTRIBUTES = ('href src alt title width height colspan rowspan cellpadding cellspacing border ' +
+        'align valign bgcolor color size face dir lang start type target rel').split(' ');
+    var EMPTY_ELEMENTS = ['br', 'col', 'hr', 'img', 'wbr'];
+    var HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
+
+    function escape(value) {
+        return String(value)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    // Whole web and mail addresses only: a relative one would point into the panel.
+    function linkAddress(value) {
+        return /^(https?:\/\/[^\/\\]|mailto:)/i.test(value) ? value : '';
+    }
+
+    function pictureAddress(value) {
+        return /^(\/webmail\/api\/proxyImage\?url=[\w=-]+$|cid:)/i.test(value) ? value : '';
+    }
+
+    function attributes(element, name) {
+        var written = '';
+        ATTRIBUTES.forEach(function(attribute) {
+            // Where a link opens is decided below, for every link.
+            if (attribute === 'target' || attribute === 'rel') return;
+            if (!element.hasAttribute(attribute)) return;
+            var value = element.getAttribute(attribute);
+            if (attribute === 'href') value = name === 'a' ? linkAddress(value) : '';
+            if (attribute === 'src') value = name === 'img' ? pictureAddress(value) : '';
+            if (!value && (attribute === 'href' || attribute === 'src')) return;
+            written += ' ' + attribute + '="' + escape(value) + '"';
+            if (attribute === 'href') written += ' target="_blank" rel="noopener noreferrer"';
+        });
+        return written;
+    }
+
+    function content(node) {
+        var written = '';
+        for (var child = node.firstChild; child; child = child.nextSibling) {
+            if (child.nodeType === 3) {
+                written += escape(child.nodeValue);
+                continue;
+            }
+            if (child.nodeType !== 1 || child.namespaceURI !== HTML_NAMESPACE) continue;
+            var name = String(child.localName).toLowerCase();
+            if (ELEMENTS.indexOf(name) === -1) continue;
+            written += '<' + name + attributes(child, name) + '>';
+            if (EMPTY_ELEMENTS.indexOf(name) === -1) written += content(child) + '</' + name + '>';
+        }
+        return written;
+    }
+
+    return {
+        elements: ELEMENTS,
+        attributes: ATTRIBUTES,
+        escape: escape,
+        content: content,
+        clean: function(html) {
+            return content(new DOMParser().parseFromString(String(html || ''), 'text/html').body);
+        }
     };
-}]);
+})();
+
+// Shows a message in a frame of its own in which no script runs, whatever the message
+// holds: the frame's sandbox does not allow scripts and its policy names no source for
+// them. The frame keeps the panel's origin so that the pictures, which come through the
+// signed-in picture proxy, load and the panel can fit the frame to the message.
+app.directive('wmMessageFrame', function() {
+    var SANDBOX = 'allow-same-origin allow-popups allow-popups-to-escape-sandbox';
+
+    function cssValue(value, otherwise) {
+        value = String(value || '').trim();
+        return value && !/[<>{};@\\]/.test(value) ? value : otherwise;
+    }
+
+    function styles(element) {
+        var pane = window.getComputedStyle(element);
+        function theme(name, otherwise) {
+            return cssValue(pane.getPropertyValue(name), otherwise);
+        }
+        return 'html { overflow: auto; }' +
+            'body { display: flow-root; margin: 0; word-wrap: break-word; overflow-wrap: break-word;' +
+            ' color: ' + cssValue(pane.color, '#222') + ';' +
+            ' font-family: ' + cssValue(pane.fontFamily, 'sans-serif') + ';' +
+            ' font-size: ' + cssValue(pane.fontSize, '14px') + ';' +
+            ' line-height: ' + cssValue(pane.lineHeight, '1.6') + '; }' +
+            'a { color: ' + theme('--accent-color', '#1d4ed8') + '; }' +
+            'img { max-width: 100%; height: auto; }' +
+            'blockquote { border-left: 3px solid ' + theme('--border-color', '#ddd') + ';' +
+            ' margin: 8px 0; padding: 4px 12px; color: ' + theme('--text-secondary', '#666') + '; }' +
+            'pre { white-space: pre-wrap; word-wrap: break-word; margin: 0 0 10px; padding: 12px;' +
+            ' border-radius: 8px; font-size: 13px; background: ' + theme('--bg-primary', '#f5f5f5') + '; }';
+    }
+
+    function page(message, css) {
+        var origin = /^https?:\/\/[\w.-]+(:\d+)?$/.test(window.location.origin) ? ' ' + window.location.origin : '';
+        return '<!DOCTYPE html><html><head><meta charset="utf-8">' +
+            '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src \'self\'' + origin +
+            '; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">' +
+            '<style id="wm-message-style">' + css + '</style></head><body>' +
+            (message.body_html ? wmMessageMarkup.clean(message.body_html)
+                : '<pre>' + wmMessageMarkup.escape(message.body_text || '') + '</pre>') +
+            '</body></html>';
+    }
+
+    return {
+        restrict: 'A',
+        link: function(scope, element, attrs) {
+            var host = element[0], frame = null, timers = [], observers = [];
+
+            function fit() {
+                var shown = frame && frame.contentDocument;
+                if (!shown || !shown.body) return;
+                var height = Math.ceil(shown.body.getBoundingClientRect().height);
+                // Room for the bar under a message that is wider than the pane.
+                if (shown.documentElement.scrollWidth > shown.documentElement.clientWidth) height += 18;
+                if (height > 0) frame.style.height = height + 'px';
+            }
+
+            function restyle() {
+                var shown = frame && frame.contentDocument;
+                var style = shown && shown.getElementById('wm-message-style');
+                if (!style) return;
+                style.textContent = styles(host);
+                fit();
+            }
+
+            function clear() {
+                timers.forEach(function(timer) { clearTimeout(timer); });
+                timers = [];
+                if (frame && frame.parentNode) frame.parentNode.removeChild(frame);
+                frame = null;
+            }
+
+            function show(message) {
+                clear();
+                if (!message) return;
+                frame = document.createElement('iframe');
+                frame.className = 'wm-message-frame';
+                frame.title = 'Message';
+                frame.setAttribute('sandbox', SANDBOX);
+                // "load" waits for the pictures; the text is measured before that.
+                frame.addEventListener('load', fit);
+                timers = [50, 250, 1000, 3000].map(function(delay) { return setTimeout(fit, delay); });
+                frame.srcdoc = page(message, styles(host));
+                host.appendChild(frame);
+            }
+
+            scope.$watch(attrs.wmMessageFrame, show);
+            window.addEventListener('resize', fit);
+            if (window.ResizeObserver) {
+                var width = 0;
+                observers.push(new window.ResizeObserver(function() {
+                    if (host.clientWidth === width) return;
+                    width = host.clientWidth;
+                    timers.push(setTimeout(fit, 0));
+                }));
+                observers[0].observe(host);
+            }
+            if (window.MutationObserver) {
+                var theme = new window.MutationObserver(restyle);
+                theme.observe(document.documentElement, {
+                    attributes: true, attributeFilter: ['class', 'data-theme', 'data-color-scheme']
+                });
+                observers.push(theme);
+            }
+            scope.$on('$destroy', function() {
+                window.removeEventListener('resize', fit);
+                observers.forEach(function(observer) { observer.disconnect(); });
+                clear();
+            });
+        }
+    };
+});
 
 app.directive('wmAutocomplete', ['$http', function($http) {
     return {
@@ -205,7 +385,6 @@ app.controller('webmailCtrl', ['$scope', '$http', '$sce', '$timeout', '$interval
     $scope.totalMessages = 0;
     $scope.perPage = 25;
     $scope.openMsg = null;
-    $scope.trustedBody = '';
     $scope.viewMode = 'list';  // list, read, compose, contacts, rules, settings
     $scope.loading = false;
     $scope.sending = false;
@@ -574,16 +753,7 @@ app.controller('webmailCtrl', ['$scope', '$http', '$sce', '$timeout', '$interval
             if (data.status === 1) {
                 $scope.openMsg = data.message;
                 $scope.openMsg._webmailContext = context;
-                var html = data.message.body_html || '';
-                var text = data.message.body_text || '';
-                // Use sanitized HTML from backend, or escape plain text
-                if (html) {
-                    $scope.trustedBody = $sce.trustAsHtml(html);
-                } else {
-                    // Escape plain text to prevent XSS
-                    var escaped = text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-                    $scope.trustedBody = $sce.trustAsHtml('<pre>' + escaped + '</pre>');
-                }
+                // The wmMessageFrame directive shows the message.
                 $scope.viewMode = 'read';
                 // Only decrement unread count if message was actually unread
                 if (!msg.is_read) {
@@ -605,6 +775,12 @@ app.controller('webmailCtrl', ['$scope', '$http', '$sce', '$timeout', '$interval
             .replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;')
             .replace(/'/g, '&#39;');
+    }
+
+    // The open message as it goes into the editor, which is part of the panel's own page.
+    function quotedMessage() {
+        return $scope.openMsg.body_html ? wmMessageMarkup.clean($scope.openMsg.body_html)
+            : escapeHtml($scope.openMsg.body_text);
     }
 
     function signatureHtml() {
@@ -644,7 +820,7 @@ app.controller('webmailCtrl', ['$scope', '$http', '$sce', '$timeout', '$interval
             var editor = document.getElementById('wm-compose-body');
             if (editor) {
                 var sig = signatureHtml();
-                editor.innerHTML = '<br>' + sig + '<br><div class="wm-quoted">On ' + escapeHtml($scope.openMsg.date) + ', ' + escapeHtml($scope.openMsg.from) + ' wrote:<br><blockquote>' + ($scope.openMsg.body_html || escapeHtml($scope.openMsg.body_text)) + '</blockquote></div>';
+                editor.innerHTML = '<br>' + sig + '<br><div class="wm-quoted">On ' + escapeHtml($scope.openMsg.date) + ', ' + escapeHtml($scope.openMsg.from) + ' wrote:<br><blockquote>' + quotedMessage() + '</blockquote></div>';
             }
         }, 100);
         startDraftAutoSave();
@@ -669,7 +845,7 @@ app.controller('webmailCtrl', ['$scope', '$http', '$sce', '$timeout', '$interval
         $timeout(function() {
             var editor = document.getElementById('wm-compose-body');
             if (editor) {
-                editor.innerHTML = '<br>' + signatureHtml() + '<br><div class="wm-quoted">On ' + escapeHtml($scope.openMsg.date) + ', ' + escapeHtml($scope.openMsg.from) + ' wrote:<br><blockquote>' + ($scope.openMsg.body_html || escapeHtml($scope.openMsg.body_text)) + '</blockquote></div>';
+                editor.innerHTML = '<br>' + signatureHtml() + '<br><div class="wm-quoted">On ' + escapeHtml($scope.openMsg.date) + ', ' + escapeHtml($scope.openMsg.from) + ' wrote:<br><blockquote>' + quotedMessage() + '</blockquote></div>';
             }
         }, 100);
         startDraftAutoSave();
@@ -692,7 +868,7 @@ app.controller('webmailCtrl', ['$scope', '$http', '$sce', '$timeout', '$interval
         $timeout(function() {
             var editor = document.getElementById('wm-compose-body');
             if (editor) {
-                editor.innerHTML = '<br>' + signatureHtml() + '<br><div class="wm-forwarded">---------- Forwarded message ----------<br>From: ' + escapeHtml($scope.openMsg.from) + '<br>Date: ' + escapeHtml($scope.openMsg.date) + '<br>Subject: ' + escapeHtml($scope.openMsg.subject) + '<br>To: ' + escapeHtml($scope.openMsg.to) + '<br><br>' + ($scope.openMsg.body_html || escapeHtml($scope.openMsg.body_text)) + '</div>';
+                editor.innerHTML = '<br>' + signatureHtml() + '<br><div class="wm-forwarded">---------- Forwarded message ----------<br>From: ' + escapeHtml($scope.openMsg.from) + '<br>Date: ' + escapeHtml($scope.openMsg.date) + '<br>Subject: ' + escapeHtml($scope.openMsg.subject) + '<br>To: ' + escapeHtml($scope.openMsg.to) + '<br><br>' + quotedMessage() + '</div>';
             }
         }, 100);
         startDraftAutoSave();
