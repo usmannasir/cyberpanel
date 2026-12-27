@@ -244,7 +244,9 @@ class RestoredSettingsTests(unittest.TestCase):
     def restore(self, config):
         commands = MagicMock()
         commands.debugPath = '/does-not-exist'
-        commands.outputExecutioner.side_effect = ['restored', json.dumps(config) + '\n']
+        # The backup program restored the settings file; then the file is read.
+        commands.outputWithStatus.return_value = (1, 'restored')
+        commands.outputExecutioner.side_effect = [json.dumps(config) + '\n']
         self.mail, self.dns, self.zone = MagicMock(), MagicMock(), object()
         self.mail.createEmailAccount.return_value = (1, 'None')
         domains = MagicMock()
@@ -257,7 +259,9 @@ class RestoredSettingsTests(unittest.TestCase):
         }
         namespace = load(['RestoreConfig'], dict(
             os=SimpleNamespace(path=SimpleNamespace(exists=lambda path: False)), json=json, logging=MagicMock(),
-            ProcessUtilities=commands, CPBackupsV2=SimpleNamespace(RUNNING=1), snapshot_id=snapshot_id,
+            ProcessUtilities=commands, snapshot_id=snapshot_id,
+            # The website's zone has no SOA record of its own in these tests.
+            CPBackupsV2=SimpleNamespace(RUNNING=1, KeepOneSOA=lambda zone: False),
             own_mailbox=own_mailbox, own_dns_name=own_dns_name, mysqlUtilities=MagicMock(),
             databaseAccounts=MagicMock(), restore_target=restore_target, restore_command=restore_command))
         instance = SimpleNamespace(data=dict(snapshotid=SNAPSHOT), repo='/home/example.com/incrementalbackups',

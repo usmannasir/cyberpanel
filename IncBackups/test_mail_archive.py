@@ -1462,6 +1462,9 @@ class V2StepTests(unittest.TestCase):
         namespace['ProcessUtilities'].debugPath = '/nonexistent-debug'
         namespace['ProcessUtilities'].outputExecutioner = lambda command, user=None, *more: (
             self.ran.append((command, user)) or (output if user is None else (1, '')))
+        # Website files are restored by a command whose own exit status is read.
+        namespace['ProcessUtilities'].outputWithStatus = lambda command, user: (
+            self.ran.append((command, user)) or (1, ''))
         exec(program, namespace)
         job = SimpleNamespace(website=SimpleNamespace(domain='example.com', externalApp='examp1234'),
                               repo=shlex.quote('rclone:offsite:example.com'),
