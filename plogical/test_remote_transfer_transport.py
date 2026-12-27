@@ -199,7 +199,7 @@ class RemoteTransferTransportTests(unittest.TestCase):
             'json': json, 'shlex': shlex, 'os': self.os, 'open': self.open,
             'csrf_exempt': lambda function: function,
             'HttpResponse': lambda value: json.loads(value),
-            'get_api_admin': lambda *args: (object(), None),
+            'get_transfer_admin': lambda *args: (object(), None),
             'is_safe_port': is_safe_port, 'is_safe_remote_host': is_safe_remote_host,
             'randint': lambda *args: next(ids),
             'mailUtilities': SimpleNamespace(checkHome=lambda: None),

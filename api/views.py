@@ -103,6 +103,32 @@ def api_auth_response(auth_error, status_key='status', extra=None):
     return HttpResponse(json.dumps(data))
 
 
+def is_api_administrator(admin):
+    try:
+        return ACLManager.loadedACL(admin.pk).get('admin', 0) == 1
+    except:
+        return False
+
+
+def get_transfer_admin(request, data):
+    """The administrator behind a request of another server's "Transfer from CyberPanel" page.
+
+    These requests cover every website of the server, so an account that is
+    not an administrator is refused even with a correct password. The page
+    always signs in with the "admin" account of this server.
+    """
+    admin, auth_error = get_api_admin(request, data, 'username', 'password')
+    if auth_error:
+        return None, auth_error
+    if not is_api_administrator(admin):
+        return None, api_error('status', 'Only an administrator account can transfer websites between servers.', 403)
+    return admin, None
+
+
+def can_view_api_account(admin, target_admin):
+    return admin.pk == target_admin.pk or target_admin.owner == admin.pk or is_api_administrator(admin)
+
+
 def can_change_api_account_password(admin, target_admin):
     if admin.pk == target_admin.pk:
         return True
@@ -261,6 +287,9 @@ def getUserInfo(request):
 
             try:
                 user = Administrator.objects.get(userName=username)
+                if not can_view_api_account(admin, user):
+                    # An account of someone else is answered like one that is not there.
+                    raise Administrator.DoesNotExist()
                 data_ret = {'status': 1,
                             'firstName': user.firstName,
                             'lastName': user.lastName,
@@ -380,6 +409,12 @@ def deleteWebsite(request):
             website = Websites.objects.get(domain=data['websiteName'])
             websiteOwner = website.admin
 
+            # Checked before the first change; the deletion below checks it again.
+            current_acl = ACLManager.loadedACL(admin.pk)
+            if ACLManager.currentContextPermission(current_acl, 'deleteWebsite') == 0 or \
+                    ACLManager.checkOwnership(website.domain, admin, current_acl) != 1:
+                return ACLManager.loadErrorJson('websiteDeleteStatus', 0)
+
             try:
                 if admin.websites_set.all().count() == 0:
                     websiteOwner.delete()
@@ -454,7 +489,7 @@ def fetchSSHkey(request):
         if request.method == "POST":
             data = json.loads(request.body)
 
-            admin, auth_error = get_api_admin(request, data, 'username', 'password')
+            admin, auth_error = get_transfer_admin(request, data)
             if auth_error:
                 return api_auth_response(auth_error, 'status', {'pubKeyStatus': 0})
 
@@ -483,7 +518,7 @@ def remoteTransfer(request):
         if request.method == "POST":
 
             data = json.loads(request.body)
-            admin, auth_error = get_api_admin(request, data, 'username', 'password')
+            admin, auth_error = get_transfer_admin(request, data)
             if auth_error:
                 return api_auth_response(auth_error, 'transferStatus')
 
@@ -530,7 +565,7 @@ def fetchAccountsFromRemoteServer(request):
         if request.method == "POST":
             data = json.loads(request.body)
 
-            admin, auth_error = get_api_admin(request, data, 'username', 'password')
+            admin, auth_error = get_transfer_admin(request, data)
             if auth_error:
                 return api_auth_response(auth_error, 'fetchStatus')
 
@@ -570,7 +605,7 @@ def FetchRemoteTransferStatus(request):
         if request.method == "POST":
             data = json.loads(request.body)
 
-            admin, auth_error = get_api_admin(request, data, 'username', 'password')
+            admin, auth_error = get_transfer_admin(request, data)
             if auth_error:
                 return api_auth_response(auth_error, 'fetchStatus')
 
@@ -604,7 +639,7 @@ def cancelRemoteTransfer(request):
         if request.method == "POST":
             data = json.loads(request.body)
 
-            admin, auth_error = get_api_admin(request, data, 'username', 'password')
+            admin, auth_error = get_transfer_admin(request, data)
             if auth_error:
                 return api_auth_response(auth_error, 'cancelStatus')
 
@@ -678,6 +713,10 @@ def runAWSBackups(request):
             admin, auth_error = get_api_admin(request, data, allow_token=False)
             if auth_error:
                 return api_auth_response(auth_error, 'status')
+
+            # The backup plans of every account run.
+            if not is_api_administrator(admin):
+                return ACLManager.loadErrorJson('status', 0)
 
             randomFile = data['randomFile']
 
