@@ -615,6 +615,21 @@ changing anything and leave one copy of each Python package in the panel.
   place. A path whose restore command is too long for the panel to learn
   its result is not restored, and the page says so. A failed restore does
   not start the clean-up that removes the snapshots of a failed backup.
+- Backup V2: a backup that was cut off before it finished, for example because
+  the panel was restarted or the server rebooted while it ran, left its parts
+  in the website's backup storage. On servers whose rustic is 0.11.3, 0.11.4
+  or 0.12.0 (the status command above shows the version), every later backup
+  of that website to that storage then kept the database of the cut-off backup
+  in place of the present one and was still reported as completed. When the
+  cut-off backup had got as far as the emails, a later backup with emails kept
+  the old emails of a small mailbox, and failed with "Failed to create backup
+  for emails" for a larger one. The website's files and the settings file were
+  stored correctly. The panel now has rustic read the database and the emails
+  in full for every backup. Only websites with such a cut-off backup are
+  affected. For them, make a new backup after the update: it is right, and
+  nothing has to be cleaned up first. Backups of such a website that were made
+  between the cut-off backup and the update keep the old database and emails;
+  the update does not change them.
 - Backup V2: the request with which the pages show the progress of a
   backup or restore now asks for the paid add-on, like the other Backup V2
   requests. A confirmed add-on is remembered in the signed-in session for

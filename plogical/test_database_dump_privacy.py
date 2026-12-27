@@ -157,6 +157,16 @@ class DumpTests(unittest.TestCase):
         words = shlex.split(rustic_part.replace(' 2>/dev/null', ''))
         self.assertEqual(name + '.sql', words[words.index('--stdin-filename') + 1])
 
+    def test_piped_dump_is_read_in_full_whatever_the_repository_holds(self):
+        # rustic counts a piped dump as unmodified when an earlier snapshot holds
+        # a dump of the same name, and keeps that one's content: no parent.
+        self.assertEqual((1, 'abc'), self.backup('shop_db', rustic=1))
+        words = shlex.split(self.commands[-1].partition(' | ')[2].replace(' 2>/dev/null', ''))
+        start = words.index('backup')
+        self.assertEqual(['rustic', '-r', 'repo of site'], words[start - 3:start])
+        self.assertEqual(['backup', '--force', '--stdin-filename', 'shop_db.sql', '-', '--password', '', '--json'],
+                         words[start:])
+
     def test_name_is_one_argument_of_the_dump_command(self):
         command = mysqlUtilities.buildMysqldumpCommand('root', 'localhost', 3306, 'shop db;id', False, False)
         self.assertEqual('shop db;id', shlex.split(command)[-1])
