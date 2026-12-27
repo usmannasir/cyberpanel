@@ -714,6 +714,13 @@ changing anything and leave one copy of each Python package in the panel.
   created in between, press "Fix SSL Now" on its List Emails page. That
   button said "applied successfully" also when nothing could be set up; it
   now says that the website needs a valid certificate first.
+- Upgrade: when disk quotas could not be turned on, the upgrade put back an
+  old copy of `/etc/fstab`, which could be years old. Disks added since then
+  were missing after the next restart of the server, and removed ones came
+  back. The upgrade and the installer now take back only the options they
+  added themselves. They also no longer write the options twice or leave out
+  the line of the main disk. Please compare `/etc/fstab` with
+  `/etc/fstab.bak` if a disk was missing after a restart.
 
 ## v3.0.21 (build 21) — 2026-11-25
 

@@ -6967,6 +6967,9 @@ pm.max_spare_servers = 3
         # from the panel begins with a fresh one (startPanelUpgradeLog).
         Upgrade.stdOut("Upgrade Completed.")
 
+    # The change of /etc/fstab made by this run, see edit_fstab().
+    rootQuota = None
+
     @staticmethod
     def installQuota():
         try:
@@ -6989,13 +6992,7 @@ pm.max_spare_servers = 3
                                             universal_newlines=True, shell=True)
 
                 if mResult.returncode != 0:
-                    fstab_path = '/etc/fstab'
-                    backup_path = fstab_path + '.bak'
-                    if os.path.exists(fstab_path):
-                        os.remove(fstab_path)
-                    shutil.copy(backup_path, fstab_path)
-
-                    print("Re-mount failed, restoring original FSTab and existing quota setup.")
+                    Upgrade.restore_fstab()
                     return 0
 
             ##
@@ -7032,13 +7029,7 @@ pm.max_spare_servers = 3
                     mResult = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                              universal_newlines=True, shell=True)
                 if mResult.returncode != 0:
-                    fstab_path = '/etc/fstab'
-                    backup_path = fstab_path + '.bak'
-                    if os.path.exists(fstab_path):
-                        os.remove(fstab_path)
-                    shutil.copy(backup_path, fstab_path)
-
-                    print("Re-mount failed, restoring original FSTab and existing quota setup.")
+                    Upgrade.restore_fstab()
                     return 0
 
                 command = 'quotacheck -ugm /'
@@ -7048,13 +7039,7 @@ pm.max_spare_servers = 3
                     mResult = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                              universal_newlines=True, shell=True)
                 if mResult.returncode != 0:
-                    fstab_path = '/etc/fstab'
-                    backup_path = fstab_path + '.bak'
-                    if os.path.exists(fstab_path):
-                        os.remove(fstab_path)
-                    shutil.copy(backup_path, fstab_path)
-
-                    print("Re-mount failed, restoring original FSTab and existing quota setup.")
+                    Upgrade.restore_fstab()
                     return 0
 
                 ####
@@ -7099,13 +7084,7 @@ pm.max_spare_servers = 3
                         mResult = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                                   universal_newlines=True, shell=True)
                     if mResult.returncode != 0:
-                        fstab_path = '/etc/fstab'
-                        backup_path = fstab_path + '.bak'
-                        if os.path.exists(fstab_path):
-                            os.remove(fstab_path)
-                        shutil.copy(backup_path, fstab_path)
-
-                        print("Re-mount failed, restoring original FSTab and existing quota setup.")
+                        Upgrade.restore_fstab()
                         return 0
 
                     command = f'modprobe quota_v2 -S {ffResult}'
@@ -7115,13 +7094,7 @@ pm.max_spare_servers = 3
                         mResult = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                                  universal_newlines=True, shell=True)
                     if mResult.returncode != 0:
-                        fstab_path = '/etc/fstab'
-                        backup_path = fstab_path + '.bak'
-                        if os.path.exists(fstab_path):
-                            os.remove(fstab_path)
-                        shutil.copy(backup_path, fstab_path)
-
-                        print("Re-mount failed, restoring original FSTab and existing quota setup.")
+                        Upgrade.restore_fstab()
                         return 0
 
             command = f'quotacheck -ugm /'
@@ -7131,13 +7104,7 @@ pm.max_spare_servers = 3
                 mResult = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                          universal_newlines=True, shell=True)
             if mResult.returncode != 0:
-                fstab_path = '/etc/fstab'
-                backup_path = fstab_path + '.bak'
-                if os.path.exists(fstab_path):
-                    os.remove(fstab_path)
-                shutil.copy(backup_path, fstab_path)
-
-                print("Re-mount failed, restoring original FSTab and existing quota setup.")
+                Upgrade.restore_fstab()
                 return 0
 
             command = f'quotaon -v /'
@@ -7147,13 +7114,7 @@ pm.max_spare_servers = 3
                 mResult = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                          universal_newlines=True, shell=True)
             if mResult.returncode != 0:
-                fstab_path = '/etc/fstab'
-                backup_path = fstab_path + '.bak'
-                if os.path.exists(fstab_path):
-                    os.remove(fstab_path)
-                shutil.copy(backup_path, fstab_path)
-
-                print("Re-mount failed, restoring original FSTab and existing quota setup.")
+                Upgrade.restore_fstab()
                 return 0
 
             return 1
@@ -7165,63 +7126,26 @@ pm.max_spare_servers = 3
     @staticmethod
     def edit_fstab(mount_point, options_to_add):
         try:
-            retValue = 1
-            # Backup the original fstab file
-            fstab_path = '/etc/fstab'
-            backup_path = fstab_path + '.bak'
-
-            rData = open(fstab_path, 'r').read()
-
-            if rData.find('xfs') > -1:
-                options_to_add = 'uquota'
-            else:
-                options_to_add = 'usrquota,grpquota'
-
-            if not os.path.exists(backup_path):
-                shutil.copy(fstab_path, backup_path)
-
-            # Read the fstab file
-            with open(fstab_path, 'r') as file:
-                lines = file.readlines()
-
-            # Modify the appropriate line
-            WriteToFile = open(fstab_path, 'w')
-            for i, line in enumerate(lines):
-
-                if line.find('\t') > -1:
-                    parts = line.split('\t')
-                else:
-                    parts = line.split(' ')
-
-                print(parts)
-                try:
-                    if parts[1] == '/' and parts[3].find(options_to_add) == -1 and len(parts[3]) > 4:
-
-                        parts[3] = f'{parts[3]},{options_to_add}'
-                        tempParts = [item for item in parts if item.strip()]
-                        finalString = '\t'.join(tempParts)
-                        print(finalString)
-                        WriteToFile.write(finalString)
-
-                    elif parts[1] == '/':
-
-                        for ii, p in enumerate(parts):
-                            if p.find('defaults') > -1 or p.find('discard') > -1 or p.find('errors=') > -1:
-                                parts[ii] = f'{parts[ii]},{options_to_add}'
-                                tempParts = [item for item in parts if item.strip()]
-                                finalString = '\t'.join(tempParts)
-                                print(finalString)
-                                WriteToFile.write(finalString)
-                    else:
-                        WriteToFile.write(line)
-                except:
-                    WriteToFile.write(line)
-
-            WriteToFile.close()
-
-            return retValue
-        except:
+            # Loaded here: this program starts before the new panel files are in place.
+            from plogical.fstabQuota import RootQuota
+            Upgrade.rootQuota = RootQuota()
+            Upgrade.rootQuota.add()
+            return 1
+        except Exception as error:
+            print('/etc/fstab was not changed: %s' % error)
             return 0
+
+    @staticmethod
+    def restore_fstab():
+        """Take back the quota options of this run, and nothing else, when quotas cannot be turned on."""
+        try:
+            if Upgrade.rootQuota is None or Upgrade.rootQuota.take_back():
+                print('The quota setup did not finish; /etc/fstab is as it was before this upgrade.')
+            else:
+                Upgrade.warn('The quota setup did not finish, and /etc/fstab was changed by another program '
+                             'meanwhile: check the quota options on the line of "/".')
+        except Exception as error:
+            Upgrade.warn('The quota setup did not finish, and its options are still in /etc/fstab: %s' % error)
 
 
     @staticmethod
