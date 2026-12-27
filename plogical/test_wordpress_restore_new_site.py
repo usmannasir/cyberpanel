@@ -1003,7 +1003,7 @@ class FailedInstallationTests(Harness):
                   unlink=lambda path: None))
         for name in ('build_wordpress_core_install_command', 'wrap_wordpress_site_shell_script',
                      'build_wordpress_config_command', 'build_wordpress_config_password_command',
-                     'build_wordpress_site_install_command'):
+                     'build_wordpress_site_install_command', 'installer_arguments_for_log'):
             self.namespace[name] = getattr(utilities, name)
         install = load_methods('plogical/applicationInstaller.py', 'ApplicationInstaller', ['installWordPress'],
                                self.namespace)[0]

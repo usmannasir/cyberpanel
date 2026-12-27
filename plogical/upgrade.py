@@ -2496,6 +2496,19 @@ $cfg['Servers'][$i]['LogoutURL'] = 'phpmyadminsignin.php?logout';
             Upgrade.warn('Backup work folders of earlier releases were not looked for: ' + str(error))
 
     @staticmethod
+    def removeLoggedPasswords():
+        """Take the WordPress administrator passwords of earlier installations out of the panel log.
+
+        A failure is reported and never stops the upgrade.
+        """
+        try:
+            from plogical.panelLogCleanup import remove_logged_arguments
+            if remove_logged_arguments():
+                Upgrade.stdOut('Removed the arguments of earlier WordPress installations from the panel log.', 0)
+        except Exception as error:
+            Upgrade.warn('The panel log was not cleaned of earlier WordPress installation arguments: ' + str(error))
+
+    @staticmethod
     def reportN8NSites():
         """Name the n8n Docker sites that still run the way earlier releases set them up.
 
@@ -6467,6 +6480,7 @@ pm.max_spare_servers = 3
 
         Upgrade.relocateScannerBackups()
         Upgrade.removeStaleBackupStaging()
+        Upgrade.removeLoggedPasswords()
 
         ## Put function here to update custom ACLs
 

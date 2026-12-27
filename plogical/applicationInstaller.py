@@ -37,6 +37,8 @@ from plogical.wordpressInstallerUtilities import (
     build_wordpress_site_install_command,
     build_wordpress_core_install_command,
     directory_allows_install,
+    installer_arguments_for_log,
+    requested_wordpress_version,
     php_binary_for_selection,
     build_directory_listing_command,
     build_entry_removal_command,
@@ -229,6 +231,8 @@ class ApplicationInstaller(multi.Thread):
 
 
     def installMautic(self):
+        # What the install directory held before Mautic was unpacked into it.
+        entriesBefore = None
         try:
 
             admin = self.extraArgs['admin']
@@ -345,17 +349,14 @@ class ApplicationInstaller(multi.Thread):
                 command = 'mkdir -p ' + finalPath
                 ProcessUtilities.executioner(command, externalApp)
 
-            command = f'rm -rf {finalPath}*'
-            ProcessUtilities.executioner(command, externalApp)
-
-            command = f'rm -rf {finalPath}.*'
-            ProcessUtilities.executioner(command, externalApp)
-
-
             ## checking for directories/files
 
             if self.dataLossCheck(finalPath, tempStatusPath, externalApp) == 0:
                 raise BaseException('Directory is not empty.')
+
+            # From here on a failure removes what this installation added to
+            # the directory, so that a second attempt finds it as it was.
+            entriesBefore = self.directoryEntries(finalPath, externalApp)
 
             ####
 
@@ -371,7 +372,7 @@ class ApplicationInstaller(multi.Thread):
             ProcessUtilities.outputExecutioner(command, externalApp, None)
             
             ### Extract to final path
-            command = f'unzip -q {mauticZip} -d {finalPath}'
+            command = f'unzip -qo {mauticZip} -d {finalPath}'
             ProcessUtilities.outputExecutioner(command, externalApp, None)
             
             ### Clean up zip file
@@ -434,6 +435,9 @@ class ApplicationInstaller(multi.Thread):
             command = f"systemctl restart {ApacheVhost.serviceName}"
             ProcessUtilities.executioner(command)
 
+            # The page of a new website goes only once Mautic is in place.
+            ProcessUtilities.executioner(build_entry_removal_command(finalPath, 'index.html'), externalApp)
+
             statusFile = open(tempStatusPath, 'w')
             statusFile.writelines("Successfully Installed. [200]")
             statusFile.close()
@@ -441,26 +445,19 @@ class ApplicationInstaller(multi.Thread):
 
 
         except BaseException as msg:
-            # remove the downloaded files
-            FNULL = open(os.devnull, 'w')
-
-            homeDir = "/home/" + domainName + "/public_html"
-
-            if ProcessUtilities.decideDistro() == ProcessUtilities.centos or ProcessUtilities.decideDistro() == ProcessUtilities.cent8:
-                groupName = 'nobody'
-            else:
-                groupName = 'nogroup'
-
-            if not os.path.exists(homeDir):
-                command = "chown " + externalApp + ":" + groupName + " " + homeDir
-                ProcessUtilities.executioner(command, externalApp)
-
             try:
                 mysqlUtilities.deleteDatabase(dbName, dbUser)
                 db = Databases.objects.get(dbName=dbName)
                 db.delete()
             except:
                 pass
+
+            # The database is gone, so the files that point at it go too.
+            if not os.path.exists(ProcessUtilities.debugPath):
+                try:
+                    self.removeAddedEntries(finalPath, externalApp, entriesBefore)
+                except BaseException as error:
+                    logging.writeToFile(str(error) + ' [ApplicationInstaller.installMautic cleanup]')
 
             statusFile = open(self.tempStatusPath, 'w')
             statusFile.writelines(str(msg) + " [404]")
@@ -652,7 +649,7 @@ class ApplicationInstaller(multi.Thread):
         except BaseException as msg:
             logging.writeToFile(str(msg) + ' [ApplicationInstaller.installWPCLI]')
 
-    def dataLossCheck(self, finalPath, tempStatusPath, user=None):
+    def dataLossCheck(self, finalPath, tempStatusPath, user=None, ignoreIndex=False):
 
         if user is None:
             try:
@@ -663,7 +660,7 @@ class ApplicationInstaller(multi.Thread):
                 )
                 return 0
 
-        command = build_directory_probe(finalPath)
+        command = build_directory_probe(finalPath, ('index.html',) if ignoreIndex else ())
         success, result = ProcessUtilities.outputExecutioner(
             command, user, True, None, True
         )
@@ -824,7 +821,7 @@ class ApplicationInstaller(multi.Thread):
         # What the install directory held before WordPress was unpacked into it.
         entriesBefore = None
         try:
-            logging.writeToFile(f"installWordPress started with extraArgs: {self.extraArgs}")
+            logging.writeToFile("installWordPress started: %s" % installer_arguments_for_log(self.extraArgs))
 
             domainName = self.extraArgs['domainName']
             home = self.extraArgs['home']
@@ -923,13 +920,6 @@ class ApplicationInstaller(multi.Thread):
                 else:
                     finalPath = "/home/" + domainName + "/public_html/"
 
-                ### check if index file then delete
-
-                IndexFile = f'{finalPath}index.html'
-
-                command = f'rm -f {IndexFile}'
-                ProcessUtilities.executioner(command, externalApp)
-
                 if website.package.dataBases > website.databases_set.all().count():
                     pass
                 else:
@@ -941,9 +931,6 @@ class ApplicationInstaller(multi.Thread):
 
                 dbName, dbUser, dbPassword = self.dbCreation(tempStatusPath, website)
                 self.permPath = '/home/%s/public_html' % (website.domain)
-
-            command = "rm -rf " + finalPath + "index.html"
-            ProcessUtilities.executioner(command, externalApp)
 
             FinalPHPPath = phpPath
 
@@ -961,7 +948,12 @@ class ApplicationInstaller(multi.Thread):
 
             ## checking for directories/files
 
-            if self.dataLossCheck(finalPath, tempStatusPath, externalApp) == 0:
+            # The index.html of a new website does not count, and goes only once
+            # WordPress is in place: a refused or failed run leaves it there.
+            # A child domain's own folder comes without a closing slash; its
+            # index.html counts and stays, as before.
+            replacesIndex = finalPath.endswith('/')
+            if self.dataLossCheck(finalPath, tempStatusPath, externalApp, replacesIndex) == 0:
                 raise BaseException('Directory is not empty.')
 
             # From here on a failure removes what this installation added to
@@ -1176,6 +1168,9 @@ class ApplicationInstaller(multi.Thread):
                 finalPath,
                 finalURL,
             )
+
+            if replacesIndex:
+                ProcessUtilities.executioner(build_entry_removal_command(finalPath, 'index.html'), externalApp)
 
             statusFile = open(tempStatusPath, 'w')
             statusFile.writelines("Successfully Installed. [200]")
@@ -1802,10 +1797,28 @@ class ApplicationInstaller(multi.Thread):
     #         return 0
 
     def DeployWordPress(self):
+        # True once this job's own website creation has succeeded: only such a
+        # website is removed again when the rest of the job fails. A website
+        # or domain that was there before is never touched by a failure.
+        websiteCreated = False
+        # What that creation found already there and used (DNS zone, mail
+        # folder, certificate folder): never removed with the website.
+        from plogical.websiteDeletion import REUSABLE
+        keep = REUSABLE
+        installed = False
+        # installWordPress() is given a status file of its own further down;
+        # this is the one the caller of this job reads.
+        callerStatusPath = self.extraArgs['tempStatusPath']
+        domain = self.extraArgs['domain']
         try:
-            # Debug logging
-            logging.writeToFile(f"DeployWordPress started with args: {self.extraArgs}")
+            logging.writeToFile("DeployWordPress started: %s" % installer_arguments_for_log(self.extraArgs))
             logging.statusWriter(self.extraArgs['tempStatusPath'], 'DeployWordPress function started..,5')
+
+            # Asked before anything is created: without a release there is
+            # nothing to install, and nothing to take back either.
+            if not self.extraArgs.get('WPVersion'):
+                import requests
+                self.extraArgs['WPVersion'] = requested_wordpress_version(self.extraArgs.get('version'), requests.get)
 
             if self.extraArgs['createSite']:
                 logging.statusWriter(self.extraArgs['tempStatusPath'], 'Creating this application..,10')
@@ -1817,15 +1830,19 @@ class ApplicationInstaller(multi.Thread):
                 tempStatusPath = "/home/cyberpanel/" + str(randint(1000, 9999))
                 externalApp = "".join(re.findall("[a-zA-Z]+", self.extraArgs['domain']))[:5].lower() + str(randint(1000, 9999))
 
+                keep = self.foundBeforeCreation(domain)
                 virtualHostUtilities.createVirtualHost(self.extraArgs['domain'], self.extraArgs['email'], 'PHP 8.1',
                                                        externalApp, 1, 1, 0,
                                                        'admin', 'Default', 0, tempStatusPath,
                                                        0)
                 result = open(tempStatusPath, 'r').read()
-                if result.find('[404]') > -1:
+                # Without the success marker the creation has not finished; it
+                # takes back its own part itself.
+                if result.find('[404]') > -1 or result.find('[200]') == -1:
                     logging.statusWriter(self.extraArgs['tempStatusPath'],
                                          'Failed to create application. Error: %s [404]' % (result))
                     return 0
+                websiteCreated = True
 
             ## Install WordPress
 
@@ -1854,6 +1871,7 @@ class ApplicationInstaller(multi.Thread):
 
             self.extraArgs['tempStatusPath'] = currentTemp
 
+            installed = True
             logging.statusWriter(self.extraArgs['tempStatusPath'], 'Completed [200].')
 
             try:
@@ -1894,11 +1912,15 @@ class ApplicationInstaller(multi.Thread):
                 writeToFile.close()
 
         except BaseException as msg:
-            self.extraArgs['websiteName'] = self.extraArgs['domain']
-            from websiteFunctions.website import WebsiteManager
-            wm = WebsiteManager()
-            wm.submitWebsiteDeletion(1, self.extraArgs)
-            logging.statusWriter(self.extraArgs['tempStatusPath'], '%s [404].' % (str(msg)))
+            if installed:
+                # WordPress is in place and reported as such: what came after
+                # it is worth a line in the log, not the website.
+                logging.writeToFile('%s: %s [DeployWordPress after the installation]' % (domain, str(msg)))
+                return 0
+            removal = ''
+            if websiteCreated:
+                removal = self.removeCreatedWebsite(domain, keep) + ' '
+            logging.statusWriter(callerStatusPath, '%s. %s[404].' % (worker_failure_reason(msg), removal))
 
     def installWhmcs(self):
         try:
