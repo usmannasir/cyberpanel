@@ -110,12 +110,15 @@ class DNS:
             topLevelDomain = extractDomain.domain + '.' + extractDomain.suffix
             subDomain = extractDomain.subdomain
 
+            from plogical.zoneOwnership import account_for_new_zone
+            zoneAdmin = account_for_new_zone(topLevelDomain, admin)
+
             if len(subDomain) == 0:
                 if Domains.objects.filter(name=topLevelDomain).count() == 0:
                     try:
                         pdns = PDNSStatus.objects.get(pk=1)
                         if pdns.type == 'MASTER':
-                            zone = Domains(admin=admin, name=topLevelDomain, type="MASTER")
+                            zone = Domains(admin=zoneAdmin, name=topLevelDomain, type="MASTER")
                             zone.save()
 
                             for items in SlaveServers.objects.all():
@@ -130,9 +133,9 @@ class DNS:
                                                  auth=1)
                                 record.save()
                         else:
-                            zone = Domains(admin=admin, name=topLevelDomain, type="NATIVE")
+                            zone = Domains(admin=zoneAdmin, name=topLevelDomain, type="NATIVE")
                     except:
-                        zone = Domains(admin=admin, name=topLevelDomain, type="NATIVE")
+                        zone = Domains(admin=zoneAdmin, name=topLevelDomain, type="NATIVE")
 
                     zone.save()
 
@@ -313,11 +316,11 @@ class DNS:
                     try:
                         pdns = PDNSStatus.objects.get(pk=1)
                         if pdns.type == 'MASTER':
-                            zone = Domains(admin=admin, name=topLevelDomain, type="MASTER")
+                            zone = Domains(admin=zoneAdmin, name=topLevelDomain, type="MASTER")
                         else:
-                            zone = Domains(admin=admin, name=topLevelDomain, type="NATIVE")
+                            zone = Domains(admin=zoneAdmin, name=topLevelDomain, type="NATIVE")
                     except:
-                        zone = Domains(admin=admin, name=topLevelDomain, type="NATIVE")
+                        zone = Domains(admin=zoneAdmin, name=topLevelDomain, type="NATIVE")
 
                     zone.save()
 

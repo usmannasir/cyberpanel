@@ -260,6 +260,10 @@ class EmailDeliveryManager:
             except dnsDomains.DoesNotExist:
                 return {'success': False, 'message': 'Domain not found in PowerDNS. Please add DNS records manually.'}
 
+            if ACLManager.checkOwnershipZone(zone.name, account.admin, ACLManager.loadedACL(account.admin.pk)) != 1:
+                return {'success': False,
+                        'message': 'The DNS zone belongs to another account on this server. Please add DNS records manually.'}
+
             recordsResult = self._accountApiCall(account, 'api/domains/dns-records/', {
                 'email': account.email,
                 'domain': domainName,

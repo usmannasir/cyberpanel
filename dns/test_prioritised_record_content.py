@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from plogical.zoneOwnership import check_record_name
 from plogical.dnsRecordContent import (MX_EXPECTED, PRIORITY_EXPECTED, SRV_EXPECTED, mx_record_content,
                                        record_priority, srv_record_content)
 
@@ -129,6 +130,7 @@ class AddRecordTests(unittest.TestCase):
 
     def setUp(self):
         self.acl = mock.Mock()
+        self.acl.loadedACL.return_value = {'admin': 0}
         self.acl.currentContextPermission.return_value = 1
         self.acl.checkOwnershipZone.return_value = 1
         self.zone = SimpleNamespace(name='panelqa.test')
@@ -138,7 +140,7 @@ class AddRecordTests(unittest.TestCase):
             'Administrator': mock.Mock(),
             'Domains': SimpleNamespace(objects=SimpleNamespace(get=lambda name: self.zone)),
             'DNS': self.dns, 'HttpResponse': Reply, 'json': json,
-            'match': re.match, 'M': re.M, 'I': re.I,
+            'match': re.match, 'M': re.M, 'I': re.I, 'check_record_name': check_record_name,
             'record_priority': record_priority, 'srv_record_content': srv_record_content,
             'mx_record_content': mx_record_content,
         }
