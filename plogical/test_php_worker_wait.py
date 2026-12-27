@@ -1,11 +1,14 @@
 """Real product wait/deletion methods with simulated procfs and monotonic time."""
 import io
 import os
+from pathlib import Path
 import stat
+import sys
 from types import SimpleNamespace as NS
 import unittest
 from unittest import mock
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_unix_account_deletion as deletion_tests
 
 

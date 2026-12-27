@@ -53,10 +53,13 @@ class MailTLSAvailabilityTests(unittest.TestCase):
         branch = next(n for n in node.body if isinstance(n, ast.If)
                       and isinstance(n.test, ast.Name) and n.test.id == 'mailDomain')
         guarded = [n for n in branch.body if isinstance(n, ast.If)
-                   and 'hasUsableMailTLS(childDomain)' in ast.get_source_segment(source, n.test)]
+                   and any(isinstance(part, ast.Call) and getattr(part.func, 'attr', '') == 'hasUsableMailTLS'
+                           and [getattr(argument, 'id', '') for argument in part.args] == ['childDomain']
+                           for part in ast.walk(n.test))]
         self.assertEqual(1, len(guarded))
-        self.assertIn('getDovecotSNIBlock', ast.get_source_segment(source, guarded[0]))
-        self.assertIn('postmap', ast.get_source_segment(source, guarded[0]))
+        # ast.get_source_segment() does not exist in Python 3.6.
+        self.assertIn('getDovecotSNIBlock', ast.dump(guarded[0]))
+        self.assertIn('postmap', ast.dump(guarded[0]))
 
 
 HERE = Path(__file__).resolve().parent
