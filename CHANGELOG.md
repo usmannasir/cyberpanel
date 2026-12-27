@@ -708,7 +708,7 @@ changing anything and leave one copy of each Python package in the panel.
   not touched; change the password of a WordPress administrator if someone
   else could read one.
 - Mail: new websites got no `mail.` address of their own, no certificate for
-  it and no entry for it in the mail server, since the release of
+  it and no entry for it in the mail server, since a change of
   15 October 2026; mail programs then warned about a wrong certificate. New
   websites with a valid certificate get all three again. For a website
   created in between, press "Fix SSL Now" on its List Emails page. That
@@ -719,14 +719,15 @@ changing anything and leave one copy of each Python package in the panel.
   were missing after the next restart of the server, and removed ones came
   back. The upgrade and the installer now take back only the options they
   added themselves. They also no longer write the options twice or leave out
-  the line of the main disk. Please compare `/etc/fstab` with
-  `/etc/fstab.bak` if a disk was missing after a restart.
-- AlmaLinux 8, Rocky Linux 8 and CloudLinux 8: extracting an archive in the
-  File Manager always failed there, and so did the disk quotas of packages,
-  blocking an address from the dashboard, the web terminal's reading of the
-  SSH port, the hostname setup, the MariaDB upgrade page and parts of the
-  mail filter and Roundcube setup. They used functions that the Python of
-  these systems does not have.
+  the line of the main disk. The update cannot know what an earlier upgrade
+  took out: if a disk has been missing since one, add its line to
+  `/etc/fstab` again.
+- Panels that run on Python 3.6, the usual one on AlmaLinux 8, Rocky Linux 8
+  and CloudLinux 8: extracting an archive in the File Manager always failed
+  there, and so did the disk quotas of packages, blocking an address from
+  the dashboard, the web terminal's reading of the SSH port, the hostname
+  setup, the MariaDB upgrade page and parts of the mail filter and Roundcube
+  setup. They used functions that this Python does not have.
 - Websites: deleting a website could stop half-way on AlmaLinux and related
   systems when a cron job of the website had run before: its files and
   databases were gone, but the website stayed in the list. The system keeps
