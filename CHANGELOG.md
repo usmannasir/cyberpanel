@@ -702,8 +702,9 @@ changing anything and leave one copy of each Python package in the panel.
   empty": move or delete them first. A Mautic installation that fails at
   the very start shows its error instead of waiting forever.
 - Security: the panel log no longer receives the password of a new WordPress
-  administrator. The upgrade takes the lines that hold such passwords out of
-  `/home/cyberpanel/error-logs.txt`. Copies of that log made elsewhere are
+  administrator. The upgrade blanks the ones that earlier installations left
+  in `error-logs.txt` and `stderr.log` in `/home/cyberpanel`, a folder that
+  only the panel and root can open. Copies of these logs made elsewhere are
   not touched; change the password of a WordPress administrator if someone
   else could read one.
 
