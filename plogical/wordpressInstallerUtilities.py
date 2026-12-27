@@ -269,9 +269,14 @@ def worker_failure_reason(status):
     return brief_output(str(status or '').replace('[404]', ' ')).rstrip('. ') or 'no reason was given'
 
 
+# How a program reports a used-up disk quota: in the system's words, or with the number of that error alone
+# (122 on Linux), as in "mariadb-dump: Got errno 122 on write".
+QUOTA_USED_UP = re.compile(r'Disk quota exceeded|\berrno:? 122\b')
+
+
 def out_of_quota(output):
     """Whether a command stopped because the account's disk quota is used up."""
-    return 'Disk quota exceeded' in str(output or '')
+    return QUOTA_USED_UP.search(str(output or '')) is not None
 
 
 # How the database client reports a statement it could not run:

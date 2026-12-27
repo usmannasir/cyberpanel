@@ -180,6 +180,20 @@ class SyncTests(unittest.TestCase):
             self.assertFalse(any('import' in a or a[0] == 'rsync' for a in commands))
             self.assertFalse(any('[200]' in line for line in status))
 
+    def test_a_used_up_quota_is_named_when_the_database_does_not_fit(self):
+        worker, commands, status = self.setup_worker()
+        ordinary = worker.site
+
+        def site(command, withErrors=True):
+            if ' db export ' in command:
+                return 0, 'mariadb-dump: Got errno 122 on write'
+            return ordinary(command, withErrors)
+
+        worker.site = site
+        with self.assertRaisesRegex(RuntimeError, 'the disk quota of this website is used up'):
+            worker.run('/stage', '/live', '/php', copy_changed=True)
+        self.assertFalse(any(args[0] == 'rsync' for args in commands))
+
     def test_permissions_are_repaired_only_when_files_belong_to_someone_else(self):
         worker, _, _ = self.setup_worker()
         worker.run('/stage', '/live', '/php', copy_all=True)
