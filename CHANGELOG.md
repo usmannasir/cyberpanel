@@ -623,6 +623,49 @@ changing anything and leave one copy of each Python package in the panel.
   entitlement is required; a job that is already running goes on. The
   requests that delete a schedule and remove stored storage settings are
   unchanged and still answer without the add-on.
+- Security, webmail: a message is now shown in a frame of its own that runs
+  no scripts, and of its HTML only text, pictures and formatting are kept.
+  Links in a message open in a new tab.
+- Security, staging: "Sync to Production" now runs WordPress and copies the
+  files as the website's own user instead of with administrator rights. A
+  sync stops with a message when one of its steps fails, for example
+  because the website's disk quota is used up or the database could not be
+  imported. The recovery folder holds a copy of the production website and
+  its database only.
+- Security, email: the panel checks the names of new mailboxes and the
+  programs of "Pipe to program" forwardings, and no longer writes the mail
+  server's files through a command line. A new mailbox name can have
+  letters, digits and `. _ - + = ~`, up to 64 characters; existing
+  mailboxes keep working. A program is entered as one line with its full
+  path, and each mailbox can have one program. Put a longer command into a
+  script and enter the path of the script. The list of mailboxes with their
+  sending limits also opens faster on websites with many mailboxes.
+- Security: the form for a domain alias takes only "on" or "off" for SSL,
+  and every value of it is checked or passed on as plain text.
+- Security, API: the requests with which another CyberPanel server transfers
+  websites from this one, and the request that starts the AWS backup plans,
+  now need an administrator account. "Remote Transfer" signs in as `admin`
+  and works as before. The details of an account are given only to the
+  account itself, its reseller and administrators, and a website deletion
+  checks the permission before it changes anything.
+- Security, DNS: a DNS zone is managed by the account it belongs to, by the
+  reseller above that account and by administrators. A website of the same
+  name no longer gives access to the zone of another account, and a website,
+  child domain, alias, zone or nameserver cannot be created in the domain of
+  another account. Zones of an administrator stay shared, so websites below
+  a provider's own domain can be created as before. A record added by a user
+  has to lie in its zone. When a website gets a new owner, its zones go
+  along; when a website is deleted, a zone of another account stays.
+  `/usr/local/CyberCP/bin/python /usr/local/CyberCP/plogical/zoneOwnership.py list`
+  shows the zones whose website belongs to another account, and
+  `assign example.com username` in place of `list` gives a zone to an account.
+- DNS: an administrator can delete every zone that the Delete Zone page
+  lists; before, the page refused the zones of other accounts.
+- Security, sign-ins: when the password of an account is changed, its other
+  sign-ins end; the one in which it was changed goes on. When an account is
+  suspended or deleted, all of its sign-ins end at once. Sign-ins from before
+  the update go on. You can no longer suspend the account you are signed in
+  with.
 
 ## v3.0.21 (build 21) — 2026-11-25
 
@@ -1322,6 +1365,7 @@ every server, especially servers with more than one panel user.
 - The scanner reads and changes a website's files as the website's own user
   and only inside the site. The access token of a scan can only read; the
   scanner key reaches only the website its scan was started for, for a week.
+  Reported by Shalitha Madhuwantha (shalitha.me).
 - Backups made before a fix are kept in the website's home, outside every
   served folder, and an upgrade moves the backups of earlier releases there.
 - A scan result is stored once, scheduled scans are checked and escaped, live
