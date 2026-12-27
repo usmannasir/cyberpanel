@@ -60,8 +60,9 @@ var wmMessageMarkup = (function() {
         return /^(\/webmail\/api\/proxyImage\?url=[\w=-]+$|cid:)/i.test(value) ? value : '';
     }
 
-    function attributes(element, name) {
-        var written = '';
+    // The attributes of an element that are kept, each with its value.
+    function kept(element, name) {
+        var list = [];
         ATTRIBUTES.forEach(function(attribute) {
             // Where a link opens is decided below, for every link.
             if (attribute === 'target' || attribute === 'rel') return;
@@ -70,10 +71,23 @@ var wmMessageMarkup = (function() {
             if (attribute === 'href') value = name === 'a' ? linkAddress(value) : '';
             if (attribute === 'src') value = name === 'img' ? pictureAddress(value) : '';
             if (!value && (attribute === 'href' || attribute === 'src')) return;
-            written += ' ' + attribute + '="' + escape(value) + '"';
-            if (attribute === 'href') written += ' target="_blank" rel="noopener noreferrer"';
+            list.push([attribute, value]);
+            if (attribute === 'href') list.push(['target', '_blank'], ['rel', 'noopener noreferrer']);
         });
-        return written;
+        return list;
+    }
+
+    function attributes(element, name) {
+        return kept(element, name).map(function(pair) {
+            return ' ' + pair[0] + '="' + escape(pair[1]) + '"';
+        }).join('');
+    }
+
+    // The name of an element that is kept, or nothing.
+    function elementName(node) {
+        if (node.nodeType !== 1 || node.namespaceURI !== HTML_NAMESPACE) return '';
+        var name = String(node.localName).toLowerCase();
+        return ELEMENTS.indexOf(name) === -1 ? '' : name;
     }
 
     function content(node) {
@@ -83,13 +97,47 @@ var wmMessageMarkup = (function() {
                 written += escape(child.nodeValue);
                 continue;
             }
-            if (child.nodeType !== 1 || child.namespaceURI !== HTML_NAMESPACE) continue;
-            var name = String(child.localName).toLowerCase();
-            if (ELEMENTS.indexOf(name) === -1) continue;
+            var name = elementName(child);
+            if (!name) continue;
             written += '<' + name + attributes(child, name) + '>';
             if (EMPTY_ELEMENTS.indexOf(name) === -1) written += content(child) + '</' + name + '>';
         }
         return written;
+    }
+
+    // A picture that is on the screen, drawn once more: it is not asked for again.
+    function pictureCopy(image) {
+        if (!image.complete || !image.naturalWidth) {
+            return document.createTextNode(image.getAttribute('alt') || '');
+        }
+        var canvas = document.createElement('canvas');
+        var part = Math.min(1, 2000 / Math.max(image.naturalWidth, image.naturalHeight));
+        canvas.width = Math.max(1, Math.round(image.naturalWidth * part));
+        canvas.height = Math.max(1, Math.round(image.naturalHeight * part));
+        canvas.style.width = image.width + 'px';
+        canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+        return canvas;
+    }
+
+    // The same elements, attributes and text as above, each made by itself: nothing is read
+    // as markup.
+    function copy(node, target) {
+        for (var child = node.firstChild; child; child = child.nextSibling) {
+            if (child.nodeType === 3) {
+                target.appendChild(document.createTextNode(child.nodeValue));
+                continue;
+            }
+            var name = elementName(child);
+            if (!name) continue;
+            if (name === 'img') {
+                target.appendChild(pictureCopy(child));
+                continue;
+            }
+            var made = document.createElement(name);
+            kept(child, name).forEach(function(pair) { made.setAttribute(pair[0], pair[1]); });
+            target.appendChild(made);
+            copy(child, made);
+        }
     }
 
     return {
@@ -97,6 +145,7 @@ var wmMessageMarkup = (function() {
         attributes: ATTRIBUTES,
         escape: escape,
         content: content,
+        copy: copy,
         clean: function(html) {
             return content(new DOMParser().parseFromString(String(html || ''), 'text/html').body);
         }
@@ -109,19 +158,24 @@ var wmMessageMarkup = (function() {
 // signed-in picture proxy, load and the panel can fit the frame to the message.
 app.directive('wmMessageFrame', function() {
     var SANDBOX = 'allow-same-origin allow-popups allow-popups-to-escape-sandbox';
+    // Black on white in every theme, and the address after each link.
+    var PAPER = '.message, .message * { color: #000 !important; background: transparent !important; }' +
+        'canvas { max-width: 100%; height: auto; }' +
+        'a[href]:after { content: " (" attr(href) ")"; }' +
+        'tr, canvas, blockquote { break-inside: avoid; }';
 
     function cssValue(value, otherwise) {
         value = String(value || '').trim();
         return value && !/[<>{};@\\]/.test(value) ? value : otherwise;
     }
 
-    function styles(element) {
+    function styles(element, page) {
         var pane = window.getComputedStyle(element);
         function theme(name, otherwise) {
             return cssValue(pane.getPropertyValue(name), otherwise);
         }
         return 'html { overflow: auto; }' +
-            'body { display: flow-root; margin: 0; word-wrap: break-word; overflow-wrap: break-word;' +
+            page + ' { display: flow-root; margin: 0; word-wrap: break-word; overflow-wrap: break-word;' +
             ' color: ' + cssValue(pane.color, '#222') + ';' +
             ' font-family: ' + cssValue(pane.fontFamily, 'sans-serif') + ';' +
             ' font-size: ' + cssValue(pane.fontSize, '14px') + ';' +
@@ -148,7 +202,7 @@ app.directive('wmMessageFrame', function() {
     return {
         restrict: 'A',
         link: function(scope, element, attrs) {
-            var host = element[0], frame = null, timers = [], observers = [];
+            var host = element[0], frame = null, sheet = null, timers = [], observers = [];
 
             function fit() {
                 var shown = frame && frame.contentDocument;
@@ -163,11 +217,37 @@ app.directive('wmMessageFrame', function() {
                 var shown = frame && frame.contentDocument;
                 var style = shown && shown.getElementById('wm-message-style');
                 if (!style) return;
-                style.textContent = styles(host);
+                style.textContent = styles(host, 'body');
                 fit();
             }
 
+            function removeSheet() {
+                if (sheet && sheet.parentNode) sheet.parentNode.removeChild(sheet);
+                sheet = null;
+            }
+
+            // A frame goes to the printer as tall as it is on the screen, although a pane on paper
+            // is narrower, and it is cut in the middle of a line where a page ends. So for the time
+            // of printing the message stands beside its frame once more; webmail.css shows the frame
+            // on the screen and the sheet on paper.
+            function addSheet() {
+                removeSheet();
+                var shown = frame && frame.contentDocument;
+                if (!shown || !shown.body || !frame.attachShadow) return;
+                sheet = document.createElement('div');
+                sheet.className = 'wm-message-sheet';
+                var root = sheet.attachShadow({mode: 'open'});
+                var style = document.createElement('style'), message = document.createElement('div');
+                style.textContent = styles(host, '.message') + PAPER;
+                message.className = 'message';
+                wmMessageMarkup.copy(shown.body, message);
+                root.appendChild(style);
+                root.appendChild(message);
+                host.appendChild(sheet);
+            }
+
             function clear() {
+                removeSheet();
                 timers.forEach(function(timer) { clearTimeout(timer); });
                 timers = [];
                 if (frame && frame.parentNode) frame.parentNode.removeChild(frame);
@@ -184,12 +264,14 @@ app.directive('wmMessageFrame', function() {
                 // "load" waits for the pictures; the text is measured before that.
                 frame.addEventListener('load', fit);
                 timers = [50, 250, 1000, 3000].map(function(delay) { return setTimeout(fit, delay); });
-                frame.srcdoc = page(message, styles(host));
+                frame.srcdoc = page(message, styles(host, 'body'));
                 host.appendChild(frame);
             }
 
             scope.$watch(attrs.wmMessageFrame, show);
             window.addEventListener('resize', fit);
+            window.addEventListener('beforeprint', addSheet);
+            window.addEventListener('afterprint', removeSheet);
             if (window.ResizeObserver) {
                 var width = 0;
                 observers.push(new window.ResizeObserver(function() {
@@ -208,6 +290,8 @@ app.directive('wmMessageFrame', function() {
             }
             scope.$on('$destroy', function() {
                 window.removeEventListener('resize', fit);
+                window.removeEventListener('beforeprint', addSheet);
+                window.removeEventListener('afterprint', removeSheet);
                 observers.forEach(function(observer) { observer.disconnect(); });
                 clear();
             });
