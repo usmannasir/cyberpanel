@@ -278,8 +278,9 @@ class TerminalTokenTests(unittest.TestCase):
 
         run.assert_called_once_with(
             ["/usr/sbin/sshd", "-T"],
-            capture_output=True,
-            text=True,
+            stdout=self.server.subprocess.PIPE,
+            stderr=self.server.subprocess.PIPE,
+            universal_newlines=True,
             timeout=5,
             check=False,
         )
