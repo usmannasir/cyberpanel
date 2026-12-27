@@ -1267,6 +1267,7 @@ app.controller('listEmails', function ($scope, $http) {
                 });
 
             } else {
+                $scope.cyberpanelLoading = false;
                 new PNotify({
                     title: 'Error!',
                     text: response.data.error_message,
@@ -1278,6 +1279,7 @@ app.controller('listEmails', function ($scope, $http) {
         }
 
         function cantLoadInitialDatas(response) {
+            $scope.cyberpanelLoading = false;
             new PNotify({
                 title: 'Error!',
                 text: 'Could not connect to server, please refresh this page.',
