@@ -44,7 +44,7 @@ from plogical.processUtilities import ProcessUtilities
 from plogical.premiumEntitlements import premium_entitlement_required
 from plogical.legacyWebmail import legacy_data_permission_commands
 from plogical.dkimPublicKey import parse_dkim_public_key
-from plogical import patternForwardingMap
+from plogical import patternForwardingMap, pipeForwarding
 from mailServer import mailboxName, mailboxPassword
 import threading as multi
 import argparse
@@ -341,15 +341,15 @@ class MailServerManager(multi.Thread):
             emailAddress = data['emailAddress']
             forwardingOption = data['forwardingOption']
 
+            eUser = EUsers.objects.get(email=emailAddress)
+
+            admin = Administrator.objects.get(pk=userID)
+            if ACLManager.checkOwnership(eUser.emailOwner.domainOwner.domain, admin, currentACL) == 1:
+                pass
+            else:
+                return ACLManager.loadErrorJson()
+
             if forwardingOption != "Pipe to program":
-                eUser = EUsers.objects.get(email=emailAddress)
-
-                admin = Administrator.objects.get(pk=userID)
-                if ACLManager.checkOwnership(eUser.emailOwner.domainOwner.domain, admin, currentACL) == 1:
-                    pass
-                else:
-                    return ACLManager.loadErrorJson()
-
                 currentForwardings = Forwardings.objects.filter(source=emailAddress)
 
                 json_data = "["
@@ -409,6 +409,12 @@ class MailServerManager(multi.Thread):
             json_data = json.dumps(data_ret)
             return HttpResponse(json_data)
 
+    @staticmethod
+    def applyPipeForwarding(source):
+        """Have root's half write what is saved for this mailbox into Postfix's files."""
+        return pipeForwarding.parse_result(ProcessUtilities.outputExecutioner(
+            pipeForwarding.HELPER + ' ' + shlex.quote(source)))
+
     def submitForwardDeletion(self):
         try:
             userID = self.request.session['userID']
@@ -433,24 +439,20 @@ class MailServerManager(multi.Thread):
                 for items in Forwardings.objects.filter(destination=destination, source=source):
                     items.delete()
             else:
-                for items in Pipeprograms.objects.filter(destination=destination, source=source):
-                    items.delete()
+                pipePrograms = list(Pipeprograms.objects.filter(destination=destination, source=source))
+                if pipePrograms:
+                    for items in pipePrograms:
+                        items.delete()
 
-                    ## Delete Email PIPE
-                    sourceusername = source.split("@")[0]
-                    virtualfilter = '%s FILTER %spipe:dummy' % (source, sourceusername)
-                    command = "sed -i 's/^" + source + ".*//g' /etc/postfix/script_filter"
-                    ProcessUtilities.executioner(command)
-                    command = "sed -i 's/^" + sourceusername + "pipe.*//g' /etc/postfix/master.cf"
-                    ProcessUtilities.executioner(command)
-
-                    #### Hashing filter Reloading Postfix
-                    command = "postmap /etc/postfix/script_filter"
-                    ProcessUtilities.executioner(command)
-                    command = "postfix reload"
-                    ProcessUtilities.executioner(command)
-                    ##
-
+                    # Root's half takes the entries of this mailbox out of
+                    # Postfix's files; no saved value is part of a command.
+                    result = self.applyPipeForwarding(eUser.email)
+                    if result['status'] != 1:
+                        # Still in use by the mail server: it stays in the list, to be deleted again.
+                        for items in pipePrograms:
+                            items.save()
+                        raise ValueError(result.get('error_message'))
+                    ProcessUtilities.executioner("postfix reload")
 
             data_ret = {'status': 1, 'deleteForwardingStatus': 1, 'error_message': "None",
                         'successMessage': 'Successfully deleted!'}
@@ -496,33 +498,37 @@ class MailServerManager(multi.Thread):
                 forwarding = Forwardings(source=source, destination=destination)
                 forwarding.save()
             else:
+                # The mailbox as it is stored, a program that is one line of
+                # plain words, and the website's own user to run it as.
+                source = eUser.email
+                destination = destination.strip() if isinstance(destination, str) else destination
+                website = Websites.objects.get(domain=source.split("@")[1])
+                problem = (pipeForwarding.address_problem(source) or pipeForwarding.program_problem(destination)
+                           or pipeForwarding.user_problem(website.externalApp))
+                if not problem and Pipeprograms.objects.filter(source=source).count() > 0:
+                    problem = ('This mailbox is already forwarded to a program, and only one program can '
+                               'receive its mail. Delete that forwarding first.')
+                if problem:
+                    data_ret = {'status': 0, 'createStatus': 0, 'error_message': problem}
+                    json_data = json.dumps(data_ret)
+                    return HttpResponse(json_data)
+
                 forwarding = Pipeprograms(source=source, destination=destination)
                 forwarding.save()
 
-                ## Create Email PIPE filter
-                ## example@domain.com FILTER support:dummy
-                sourceusername = source.split("@")[0]
-                virtualfilter = '%s FILTER %spipe:dummy' % (source, sourceusername)
-                command = "echo '" + virtualfilter + "' >> /etc/postfix/script_filter"
-                ProcessUtilities.executioner(command)
+                # Root's half reads the saved program and writes the entries
+                # /etc/postfix/script_filter:  example@domain.com FILTER <service>:dummy
+                # /etc/postfix/master.cf:      <service> unix - n n - - pipe flags=Rq user=domain argv=/usr/bin/php -q /home/domain.com/public_html/ticket/api/pipe.php
+                result = self.applyPipeForwarding(source)
+                if result['status'] != 1 or result.get('program') != destination:
+                    forwarding.delete()
+                    raise ValueError(result.get('error_message') or result.get('left_out')
+                                     or 'The mail server did not take the forwarding.')
 
-                ## support unix - n n - - pipe flags=Rq user=domain argv=/usr/bin/php -q /home/domain.com/public_html/ticket/api/pipe.php
-                ## Find Unix file owner of provided pipe
-                domainName = source.split("@")[1]
-                website = Websites.objects.get(domain=domainName)
-                externalApp = website.externalApp
-                pipeowner = externalApp
-                ## Add Filter pipe to postfix /etc/postfix/master.cf
-                filterpipe = '%spipe unix - n n - - pipe flags=Rq user=%s  argv=%s -f  $(sender) -- $(recipient)' % (sourceusername, pipeowner, destination)
-                command = "echo '" + filterpipe + "' >> /etc/postfix/master.cf"
-                ProcessUtilities.executioner(command)
                 ## Add Check Recipient Hash to postfix /etc/postfix/main.cf
                 command = "sed -i 's|^smtpd_recipient_restrictions =.*|smtpd_recipient_restrictions = permit_mynetworks, permit_sasl_authenticated, reject_unauth_destination, check_recipient_access hash:/etc/postfix/script_filter, permit|' /etc/postfix/main.cf"
                 ProcessUtilities.executioner(command)
 
-                #### Hashing filter Reloading Postfix
-                command = "postmap /etc/postfix/script_filter"
-                ProcessUtilities.executioner(command)
                 command = "postfix reload"
                 ProcessUtilities.executioner(command)
                 ##
