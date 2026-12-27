@@ -3058,7 +3058,7 @@ Require valid-user
             ## Deleting master domain
 
             execPath = "/usr/local/CyberCP/bin/python " + virtualHostUtilities.cyberPanel + "/plogical/virtualHostUtilities.py"
-            execPath = execPath + " deleteVirtualHostConfigurations --virtualHostName " + websiteName
+            execPath = execPath + " deleteVirtualHostConfigurations --virtualHostName " + shlex.quote(websiteName)
             from plogical.websiteDeletion import wait_for_deletion
             state = wait_for_deletion(execPath, ProcessUtilities.outputExecutioner,
                                       lambda message: logging.CyberCPLogFileWriter.writeToFile(
@@ -3887,8 +3887,8 @@ Require valid-user
 
                 ## save configuration data ends
         else:
-            command = "redis-cli set vhost:%s '%s'" % (self.domain, configData.replace(
-                '#### This configuration is fetched from redis as Redis-Mass Hosting is being used.\n', ''))
+            command = "redis-cli set %s %s" % (shlex.quote('vhost:%s' % self.domain), shlex.quote(configData.replace(
+                '#### This configuration is fetched from redis as Redis-Mass Hosting is being used.\n', '')))
             ProcessUtilities.executioner(command)
 
             status = {"configstatus": 1}
@@ -4012,7 +4012,7 @@ Require valid-user
         ## writing data temporary to file
 
         execPath = "/usr/local/CyberCP/bin/python " + virtualHostUtilities.cyberPanel + "/plogical/virtualHostUtilities.py"
-        execPath = execPath + " saveSSL --virtualHostName " + self.domain + " --tempKeyPath " + tempKeyPath + " --tempCertPath " + tempCertPath
+        execPath = execPath + " saveSSL --virtualHostName " + shlex.quote(self.domain) + " --tempKeyPath " + tempKeyPath + " --tempCertPath " + tempCertPath
         output = ProcessUtilities.outputExecutioner(execPath)
 
         if output.find("1,None") > -1:
@@ -4435,8 +4435,19 @@ Require valid-user
             aliasDomain = data['aliasDomain']
             ssl = data['ssl']
 
-            if not validators.domain(aliasDomain):
+            if not isinstance(aliasDomain, str) or not validators.domain(aliasDomain):
                 data_ret = {'status': 0, 'createAliasStatus': 0, 'error_message': "Invalid domain."}
+                json_data = json.dumps(data_ret)
+                return HttpResponse(json_data)
+
+            # The worker reads this option as 0 or 1: nothing else from the
+            # request may reach its command line.
+            if ssl in (1, '1', True):
+                ssl = '1'
+            elif ssl in (0, '0', False):
+                ssl = '0'
+            else:
+                data_ret = {'status': 0, 'createAliasStatus': 0, 'error_message': "Invalid SSL option."}
                 json_data = json.dumps(data_ret)
                 return HttpResponse(json_data)
 
@@ -4451,8 +4462,9 @@ Require valid-user
 
             execPath = "/usr/local/CyberCP/bin/python " + virtualHostUtilities.cyberPanel + "/plogical/virtualHostUtilities.py"
 
-            execPath = execPath + " createAlias --masterDomain " + self.domain + " --aliasDomain " + aliasDomain + " --ssl " + str(
-                ssl) + " --sslPath " + sslpath + " --administratorEmail " + admin.email + ' --websiteOwner ' + shlex.quote(admin.userName)
+            execPath = execPath + " createAlias --masterDomain " + shlex.quote(self.domain) + " --aliasDomain " \
+                       + shlex.quote(aliasDomain) + " --ssl " + ssl + " --sslPath " + shlex.quote(sslpath) \
+                       + " --administratorEmail " + shlex.quote(admin.email) + ' --websiteOwner ' + shlex.quote(admin.userName)
 
             output = ProcessUtilities.outputExecutioner(execPath)
 
@@ -6359,16 +6371,17 @@ StrictHostKeyChecking no
 
             website = Websites.objects.get(domain=self.masterDomain)
 
-            command = 'git -C %s init' % (self.folder)
+            command = 'git -C %s init' % shlex.quote(self.folder)
             result = ProcessUtilities.outputExecutioner(command, website.externalApp)
 
             if result.find('Initialized empty Git repository in') > -1:
 
-                command = 'git -C %s config --local user.email %s' % (self.folder, self.adminEmail)
+                command = 'git -C %s config --local user.email %s' % (
+                    shlex.quote(self.folder), shlex.quote(self.adminEmail))
                 ProcessUtilities.executioner(command, website.externalApp)
 
-                command = 'git -C %s config --local user.name "%s %s"' % (
-                    self.folder, self.firstName, self.lastName)
+                command = 'git -C %s config --local user.name %s' % (
+                    shlex.quote(self.folder), shlex.quote('%s %s' % (self.firstName, self.lastName)))
                 ProcessUtilities.executioner(command, website.externalApp)
 
                 ## Fix permissions
@@ -6636,7 +6649,8 @@ StrictHostKeyChecking no
             command = 'git -C %s add -A' % (self.folder)
             ProcessUtilities.outputExecutioner(command, self.externalApp)
 
-            command = 'git -C %s commit -m "%s"' % (self.folder, self.commitMessage.replace('"', ''))
+            command = 'git -C %s commit -m %s' % (
+                shlex.quote(self.folder), shlex.quote(self.commitMessage.replace('"', '')))
             commandStatus = ProcessUtilities.outputExecutioner(command, self.externalApp)
 
             if commandStatus.find('nothing to commit') == -1:
@@ -7203,8 +7217,9 @@ StrictHostKeyChecking no
 
             self.externalApp = ACLManager.FetchExternalApp(self.domain)
 
-            command = 'git -C %s show %s -- %s/%s' % (
-                self.folder, self.commit, self.folder, self.file.strip('\n').strip(' '))
+            command = 'git -C %s show %s -- %s' % (
+                shlex.quote(self.folder), shlex.quote(self.commit),
+                shlex.quote('%s/%s' % (self.folder, self.file.strip('\n').strip(' '))))
             fileChangedContent = ProcessUtilities.outputExecutioner(command, self.externalApp).split('\n')
 
             initialNumber = 0
