@@ -686,6 +686,44 @@ class ServiceControlTests(unittest.TestCase):
                         else:
                             svc.systemd(123)
 
+    def test_extra_settings_file_of_the_unit(self):
+        with tempfile.TemporaryDirectory() as temp:
+            unit = Path(temp) / 'lshttpd.service'
+            unit.write_text('fixture unit\n')
+            extra = Path(temp) / 'lmdb-preload.conf'
+            svc = control.OLSService(unit='lshttpd.service')
+            props = dict(Id='lshttpd.service', LoadState='loaded', ActiveState='active', MainPID='123',
+                         FragmentPath=str(unit), DropInPaths=str(extra), NeedDaemonReload='no')
+            for prop, action in [('ExecStart', 'start'), ('ExecStop', 'delay-stop'), ('ExecReload', 'restart')]:
+                props[prop] = '{ path=%s ; argv[]=%s %s ; }' % (svc.control, svc.control, action)
+            shown = SimpleNamespace(returncode=0, stdout='\n'.join('%s=%s' % item for item in props.items()))
+            allowed = ('[Service]\nEnvironment="LD_PRELOAD=/lib64/liblmdb.so.0.0.0"\n',
+                       '# note\n\n[Service]\nLimitNOFILE=65535\nMemoryMax=4G\n', '')
+            refused = (('[Service]\nExecStartPre=/bin/x\n', 'ExecStartPre'), ('[Service]\nPIDFile=/run/x\n', 'PIDFile'),
+                       ('[Service]\nEnvironmentFile=/etc/x\n', 'EnvironmentFile'), ('[Service]\nUser=nobody\n', 'User'),
+                       ('[Unit]\nEnvironment=A=1\n', 'Environment'), ('Environment=A=1\n', 'Environment'),
+                       ('[Service]\nEnvironment=A=1 \\\nB=2\n', 'several lines'))
+            with patch.object(control, 'UNIT_HASH', control.digest(unit)), \
+                    patch.object(control, 'run', return_value=shown):
+                for text in allowed:
+                    extra.write_text(text)
+                    extra.chmod(0o644)
+                    with self.subTest(text=text):
+                        svc.systemd(123)
+                for text, reason in refused:
+                    extra.write_text(text)
+                    with self.subTest(text=text), self.assertRaises(RuntimeError) as caught:
+                        svc.systemd(123)
+                    self.assertIn(str(extra), str(caught.exception))
+                    self.assertIn(reason, str(caught.exception))
+                extra.write_text(allowed[0])
+                extra.chmod(0o666)
+                with self.assertRaisesRegex(RuntimeError, 'only root can change'):
+                    svc.systemd(123)
+                extra.unlink()
+                with self.assertRaisesRegex(RuntimeError, 'cannot be read'):
+                    svc.systemd(123)
+
     def test_watchdog_and_unrelated_process_prevent_actions(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
