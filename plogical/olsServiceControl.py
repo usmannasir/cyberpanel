@@ -24,6 +24,9 @@ CONTROLLER_HASHES = {
 }
 ENV_HASH = '1851443bf9fa883d94967751e705611d5a630bfb0f5bf05553d73b6ed89edeb8'
 UNIT_HASH = 'e1a05ef5fbaba9b5eed156ac77fe4b91019cd0e433bfefd46cdfa02af78b199d'
+# Settings an extra file of the web server's unit may contain during an upgrade (see dropin_problem).
+DROPIN_SETTINGS = re.compile(
+    r'(Environment|Limit[A-Z]+|Nice|OOMScoreAdjust|TasksMax|CPUQuota|CPUWeight|IOWeight|MemoryHigh|MemoryMax)$')
 VENDOR_UNITS = {'lsws.service', 'lshttpd.service', 'openlitespeed.service'}
 REVIEWED_JAMMY_CONTROLLER = '83435cff252f314ec65c0b61c7eba01289c721a2bf4e4351a402501b6f4bf709'
 RECOVERED_JAMMY_BUNDLE = (
@@ -851,6 +854,35 @@ class OLSService:
             return self.draining[2]
         return process_owner(self._draining_cgroup, self._passing)
 
+    @staticmethod
+    def dropin_problem(path):
+        """Why this extra settings file of the web server's unit stops an upgrade, or None.
+
+        A file that only sets environment values or resource limits does not change how
+        the service starts, stops or finds its process, so the upgrade can go on with it.
+        """
+        try:
+            info = os.stat(str(path))
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+                return 'it is not a regular file that only root can change'
+            text = Path(path).read_text()
+        except (OSError, UnicodeError):
+            return 'it cannot be read'
+        section = None
+        for line in text.splitlines():
+            line = line.strip()
+            if not line or line[0] in '#;':
+                continue
+            if line.endswith('\\'):
+                return 'it has a setting that runs over several lines'
+            if line.startswith('['):
+                section = line
+                continue
+            name = line.split('=', 1)[0].strip()
+            if section != '[Service]' or '=' not in line or not DROPIN_SETTINGS.match(name):
+                return 'the upgrade cannot check its setting "%s"' % name
+        return None
+
     def systemd(self, pid):
         if self.unit is None:
             return
@@ -860,10 +892,16 @@ class OLSService:
         values = dict(line.split('=', 1) for line in result.stdout.splitlines() if '=' in line)
         path = Path(values.get('FragmentPath', ''))
         if (result.returncode or values.get('Id') != self.unit or values.get('LoadState') != 'loaded' or
-                values.get('NeedDaemonReload') != 'no' or values.get('DropInPaths') != '' or
+                values.get('NeedDaemonReload') != 'no' or 'DropInPaths' not in values or
                 not path.is_absolute() or not path.is_file() or digest(path) != UNIT_HASH or
                 any(values.get(key) for key in ('ExecStartPre', 'ExecStartPost', 'ExecStopPost', 'ExecCondition'))):
-            raise RuntimeError('Unverified OLS systemd unit, hook or drop-in: ' + self.unit)
+            raise RuntimeError('Unverified OLS systemd unit or hook: ' + self.unit)
+        for extra in values['DropInPaths'].split():
+            problem = self.dropin_problem(extra)
+            if problem:
+                raise RuntimeError(
+                    'Extra settings file %s of %s stops the upgrade: %s. Move the file out of that folder, '
+                    'run "systemctl daemon-reload" and start the upgrade again.' % (extra, self.unit, problem))
         for prop, action in [('ExecStart', 'start'), ('ExecStop', 'delay-stop'), ('ExecReload', 'restart')]:
             value = values.get(prop, '')
             if (value.count('path=') != 1 or value.count('argv[]=') != 1 or
