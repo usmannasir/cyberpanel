@@ -335,8 +335,10 @@ log_info "Debug log file: $DEBUG_LOG_FILE"
 #Post_Install_Regenerate_Webadmin_Console_Passwd() ---> regenerate the webadmin console password
 #Post_Install_Setup_Watchdog() ---> set up watchdog script for webserver and MariaDB.
 #Post_Install_Setup_Utility() --->  set up utility script for some handy features
+#Post_Install_Fix_Firewalld_Boot_Order() ---> keep firewalld out of the boot path of cloud-init's network stage (runs right after Hold_Panel).
 #Post_Install_Tweak() --->  some patches/fixes on certain systems
 #Post_Install_Display_Final_Info() ---> display installation successful information.
+#Check_Boot_Order() ---> called from Post_Install_Display_Final_Info: warn before reboot if the boot order can leave the server without network.
 
 
 Sudo_Test=$(set)
@@ -2885,7 +2887,12 @@ echo -e "\033[0;32mTCP: 21\033[39m and \033[0;32mTCP: 40110-40210\033[39m for FT
 echo -e "\033[0;32mTCP: 25\033[39m, \033[0;32mTCP: 587\033[39m, \033[0;32mTCP: 465\033[39m, \033[0;32mTCP: 110\033[39m, \033[0;32mTCP: 143\033[39m and \033[0;32mTCP: 993\033[39m for mail service"
 echo -e "\033[0;32mTCP: 53\033[39m and \033[0;32mUDP: 53\033[39m for DNS service"
 
-if ! timeout 3 telnet mx.zoho.com 25 | grep "Escape" >/dev/null 2>&1; then
+Check_Boot_Order
+
+# stdin from /dev/null: timeout runs telnet in a background process group, so a
+# telnet reading the terminal is stopped (SIGTTIN); uutils timeout (Ubuntu 26.04)
+# never wakes it and the installer hangs here forever.
+if ! timeout 3 telnet mx.zoho.com 25 </dev/null | grep "Escape" >/dev/null 2>&1; then
   echo -e "Your provider seems \e[31mblocked\033[39m port 25 , E-mail sending may \e[31mnot\033[39m work properly."
 fi
 
@@ -3386,6 +3393,119 @@ echo -e "Once the cause is removed, this sets a password, starts the panel and m
 Panel_Held_Told="Yes"
 }
 
+Post_Install_Fix_Firewalld_Boot_Order() {
+log_function_start "Post_Install_Fix_Firewalld_Boot_Order"
+# firewalld.service is ordered Before=/Wants= network-pre.target, while
+# cloud-init-network.service (Before=sysinit.target) waits for the network
+# online at runtime. systemd-networkd starts After=network-pre.target, so the
+# boot deadlocks and the server has no network. Ordering dependencies cannot
+# be cleared by a drop-in, so a full copy of the unit without those two lines
+# is installed in /etc/systemd/system. It is a snapshot: later package changes
+# to the unit are shadowed by it. Undo with:
+#   rm /etc/systemd/system/firewalld.service && systemctl daemon-reload
+local override="/etc/systemd/system/firewalld.service"
+local stock=""
+local ci_before=""
+local candidate
+
+if [[ -e "$override" ]]; then
+  log_info "$override already exists, skipping firewalld boot order fix"
+  log_function_end "Post_Install_Fix_Firewalld_Boot_Order"
+  return 0
+fi
+
+for candidate in /usr/lib/systemd/system/firewalld.service /lib/systemd/system/firewalld.service; do
+  if [[ -f "$candidate" ]]; then
+    stock="$candidate"
+    break
+  fi
+done
+if [[ -z "$stock" ]]; then
+  log_info "Packaged firewalld.service not found, skipping firewalld boot order fix"
+  log_function_end "Post_Install_Fix_Firewalld_Boot_Order"
+  return 0
+fi
+
+ci_before="$(systemctl show -p Before --value cloud-init-network.service 2>/dev/null)"
+if [[ " $ci_before " != *" sysinit.target "* ]]; then
+  log_info "cloud-init-network.service is not ordered before sysinit.target, skipping firewalld boot order fix"
+  log_function_end "Post_Install_Fix_Firewalld_Boot_Order"
+  return 0
+fi
+
+if ! grep -qxE '(Before|Wants)=network-pre\.target' "$stock"; then
+  log_info "firewalld.service is not ordered around network-pre.target, skipping firewalld boot order fix"
+  log_function_end "Post_Install_Fix_Firewalld_Boot_Order"
+  return 0
+fi
+
+# grep -v exits 1 when it prints nothing and 2 on a read error; a unit without
+# ExecStart= means the copy is truncated, and a truncated unit must never be
+# put in place (an empty one would mask firewalld).
+if ! {
+  echo "# CyberPanel: copy of $stock without Before=/Wants=network-pre.target, to avoid a boot deadlock with cloud-init-network.service (Before=sysinit.target) that leaves the server without network. Undo: rm this file && systemctl daemon-reload"
+  grep -vxE '(Before|Wants)=network-pre\.target' "$stock"
+  [[ $? -le 1 ]]
+} 2>/dev/null >"$override.tmp" ||
+   ! grep -q '^ExecStart=' "$override.tmp" 2>/dev/null ||
+   ! mv "$override.tmp" "$override" 2>/dev/null; then
+  rm -f "$override.tmp"
+  log_warning "Could not write $override, firewalld boot order fix not applied"
+  log_function_end "Post_Install_Fix_Firewalld_Boot_Order"
+  return 0
+fi
+
+sync
+systemctl daemon-reload >/dev/null 2>&1
+log_info "Installed $override (copy of $stock without Before=/Wants=network-pre.target) to avoid a boot deadlock with cloud-init"
+log_function_end "Post_Install_Fix_Firewalld_Boot_Order"
+return 0
+}
+
+Check_Boot_Order() {
+log_function_start "Check_Boot_Order"
+# Pure check before the reboot prompt: never changes the system, never fails
+# the install.
+local warned="No"
+local ci_before=""
+local fw_before=""
+local cycle_lines=""
+
+if ! command -v systemctl >/dev/null 2>&1; then
+  log_function_end "Check_Boot_Order"
+  return 0
+fi
+
+if systemctl is-enabled firewalld >/dev/null 2>&1; then
+  ci_before="$(systemctl show -p Before --value cloud-init-network.service 2>/dev/null)"
+  fw_before="$(systemctl show -p Before --value firewalld.service 2>/dev/null)"
+  if [[ " $ci_before " == *" sysinit.target "* && " $fw_before " == *" network-pre.target "* ]]; then
+    echo -e "\n\e[31mWARNING: firewalld is ordered before network-pre.target, while cloud-init's network stage runs before sysinit.target.\033[39m"
+    echo -e "\e[31mThe server will likely have NO network after reboot.\033[39m"
+    echo "Suggested fix: create /etc/systemd/system/firewalld.service as a copy of the packaged unit without the Before=network-pre.target and Wants=network-pre.target lines, then run: systemctl daemon-reload"
+    log_warning "firewalld is ordered before network-pre.target while cloud-init-network.service runs before sysinit.target; the server will likely have no network after reboot"
+    warned="Yes"
+  fi
+fi
+
+if command -v systemd-analyze >/dev/null 2>&1; then
+  echo "Checking boot order..."
+  cycle_lines="$(timeout 60 systemd-analyze verify --man=no default.target </dev/null 2>&1 | grep -iE 'ordering cycle|to break ordering cycle|deleted to break' | head -n 20)"
+  if [[ -n "$cycle_lines" ]]; then
+    echo -e "\n\e[31msystemd reports an ordering cycle in the boot transaction; check before rebooting:\033[39m"
+    echo "$cycle_lines"
+    log_warning "systemd reports an ordering cycle in the boot transaction"
+    warned="Yes"
+  fi
+fi
+
+if [[ "$warned" = "Yes" ]]; then
+  echo -e "\e[31mDo NOT reboot until this is resolved, or make sure you have out-of-band console access (your provider's recovery/VNC console).\033[39m\n"
+fi
+log_function_end "Check_Boot_Order"
+return 0
+}
+
 Post_Install_Tweak() {
 log_function_start "Post_Install_Tweak"
 log_info "Applying post-installation tweaks and configurations"
@@ -3639,6 +3759,10 @@ Main_Installation
 # A tree up to 3.0.13 enables the panel's service in install.py whatever it is
 # told, and an older one may have started it.
 Hold_Panel
+
+# install.py has installed and enabled firewalld; fix its boot order before any
+# later step can end the run, as a reboot after a failed run must still have network.
+Post_Install_Fix_Firewalld_Boot_Order
 
 Install_Step finishing
 
