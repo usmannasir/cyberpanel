@@ -893,15 +893,17 @@ class OLSService:
         path = Path(values.get('FragmentPath', ''))
         if (result.returncode or values.get('Id') != self.unit or values.get('LoadState') != 'loaded' or
                 values.get('NeedDaemonReload') != 'no' or 'DropInPaths' not in values or
-                not path.is_absolute() or not path.is_file() or digest(path) != UNIT_HASH or
-                any(values.get(key) for key in ('ExecStartPre', 'ExecStartPost', 'ExecStopPost', 'ExecCondition'))):
+                not path.is_absolute() or not path.is_file() or digest(path) != UNIT_HASH):
             raise RuntimeError('Unverified OLS systemd unit or hook: ' + self.unit)
+        # First the extra files, so that a hook set in one of them is reported with the name of its file.
         for extra in values['DropInPaths'].split():
             problem = self.dropin_problem(extra)
             if problem:
                 raise RuntimeError(
                     'Extra settings file %s of %s stops the upgrade: %s. Move the file out of that folder, '
                     'run "systemctl daemon-reload" and start the upgrade again.' % (extra, self.unit, problem))
+        if any(values.get(key) for key in ('ExecStartPre', 'ExecStartPost', 'ExecStopPost', 'ExecCondition')):
+            raise RuntimeError('Unverified OLS systemd unit or hook: ' + self.unit)
         for prop, action in [('ExecStart', 'start'), ('ExecStop', 'delay-stop'), ('ExecReload', 'restart')]:
             value = values.get(prop, '')
             if (value.count('path=') != 1 or value.count('argv[]=') != 1 or

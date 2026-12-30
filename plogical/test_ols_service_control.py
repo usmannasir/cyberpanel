@@ -716,6 +716,19 @@ class ServiceControlTests(unittest.TestCase):
                         svc.systemd(123)
                     self.assertIn(str(extra), str(caught.exception))
                     self.assertIn(reason, str(caught.exception))
+                # systemd lists a hook that such a file sets; the message still names the file.
+                hook = dict(props, ExecStartPre='{ path=/bin/x ; argv[]=/bin/x ; }')
+                extra.write_text(refused[0][0])
+                with patch.object(control, 'run', return_value=SimpleNamespace(
+                        returncode=0, stdout='\n'.join('%s=%s' % item for item in hook.items()))):
+                    with self.assertRaises(RuntimeError) as caught:
+                        svc.systemd(123)
+                    self.assertIn(str(extra), str(caught.exception))
+                    self.assertIn('ExecStartPre', str(caught.exception))
+                    # A hook that no extra file explains is refused as before.
+                    extra.write_text(allowed[0])
+                    with self.assertRaisesRegex(RuntimeError, 'Unverified OLS systemd unit or hook'):
+                        svc.systemd(123)
                 extra.write_text(allowed[0])
                 extra.chmod(0o666)
                 with self.assertRaisesRegex(RuntimeError, 'only root can change'):
