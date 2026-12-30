@@ -764,8 +764,8 @@ changing anything and leave one copy of each Python package in the panel.
   codes for one account, further tries are refused for up to 15 minutes. The
   sign-in page and the API share the count. A suspended account and the
   second step are mentioned only after the right password. The API answers
-  an unknown user name like a wrong password (401, before 404), and with 429
-  when there were too many tries.
+  an unknown user name like a wrong password (401, before 404) and refuses
+  with "Too many failed attempts" when there were too many tries.
 - Security, requests: a request without a sign-in may hold up to 1 MB, one to
   the API or a webhook up to 32 MB; a larger one is refused (413) before it
   is read. Values inside lists and objects are checked like all others. A
@@ -776,14 +776,15 @@ changing anything and leave one copy of each Python package in the panel.
   websites.
 - Security, WordPress: scheduled updates, the check for WordPress and the
   change of the address after a restore run as the website's own user.
-- Security, installers: the Mautic, PrestaShop and WordPress installers check
-  the e-mail address and the folder first.
+- Security, installers: the Mautic and PrestaShop installers check the e-mail
+  address and the folder first. The WordPress installer gives the folder to
+  every command as one name.
 - Security, rights: every address of Email Delivery needs an administrator,
   not only the page. Installing Docker needs an administrator, and so does
-  asking for the progress of the SpamAssassin, OpenDKIM and ModSecurity
-  installations. A right the panel does not know is refused. A reseller can
-  assign only roles without a right the reseller lacks, and never to the own
-  account.
+  asking for the progress of the SpamAssassin and ModSecurity installations;
+  for OpenDKIM it needs the "DKIM Manager" right. A right the panel does not
+  know is refused. A reseller can assign only roles without a right the
+  reseller lacks, and never to the own account.
 - Security, transfer from another server: administrators only. The other
   server's key has to be one valid public key, gets no further rights and is
   removed when the transfer ends.
