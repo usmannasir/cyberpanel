@@ -4,10 +4,12 @@ import builtins
 from functools import wraps
 import json
 import re
+import shlex
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest import mock
+from plogical.wordpressInstallerUtilities import site_wordpress_command
 from plogical.panelUserNames import name_from, new_name_refusal
 from managePHP.phpConfig import normalized_php_selection
 
@@ -69,6 +71,7 @@ def load_cloud():
         'api_two_factor_matches': mock.Mock(return_value=True),
         'csrf_exempt': lambda method: method,
         # What the cloud manager uses for account names and PHP versions: the real rules.
+        'shlex': shlex, 'site_wordpress_command': site_wordpress_command,
         'name_from': name_from, 'new_name_refusal': new_name_refusal,
         'normalized_php_selection': normalized_php_selection,
     }

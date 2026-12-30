@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
+from plogical.siteValues import install_folder, is_site_email
 from plogical.wordpressInstallerUtilities import apache_backend_missing, apache_backend_required_message
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -99,7 +100,7 @@ class PrestaShopRefusalTests(unittest.TestCase):
                 'apache_backend_required_message': apache_backend_required_message,
                 'BaseException': BaseException, 'open': open, 'str': str,
                 'mysqlUtilities': mock.Mock(), 'Databases': mock.Mock(), 'logging': mock.Mock(),
-                'LookupError': LookupError,
+                'LookupError': LookupError, 'is_site_email': is_site_email, 'install_folder': install_folder,
             }
             exec(compile(module, str(INSTALLER), 'exec'), env)
             installer = SimpleNamespace(extraArgs={

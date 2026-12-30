@@ -25,6 +25,7 @@ from s3Backups.s3Backups import S3Backups
 from serverLogs.views import getLogsFromFile
 from serverStatus.views import topProcessesStatus, killProcess, switchTOLSWSStatus
 from plogical import hashPassword
+from plogical.wordpressInstallerUtilities import site_wordpress_command
 from plogical.panelUserNames import name_from, new_name_refusal
 from managePHP.phpConfig import normalized_php_selection
 from loginSystem.models import ACL
@@ -2643,14 +2644,14 @@ class CloudManager:
 
             if self.data['wpCore'] == 'Disabled':
                 command = "wp config set WP_AUTO_UPDATE_CORE false --skip-plugins --skip-themes --raw --path=%s" % (
-                    path)
+                    shlex.quote(path))
                 ProcessUtilities.executioner(command, website.externalApp)
             elif self.data['wpCore'] == 'Minor and Security Updates':
-                command = "wp config set WP_AUTO_UPDATE_CORE minor --skip-plugins --skip-themes --allow-root --path=%s" % (
-                    path)
+                command = "wp config set WP_AUTO_UPDATE_CORE minor --skip-plugins --skip-themes --path=%s" % (
+                    shlex.quote(path))
                 ProcessUtilities.executioner(command, website.externalApp)
             else:
-                command = "wp config set WP_AUTO_UPDATE_CORE true --raw --allow-root --path=%s" % (path)
+                command = "wp config set WP_AUTO_UPDATE_CORE true --raw --path=%s" % (shlex.quote(path))
                 ProcessUtilities.executioner(command, website.externalApp)
 
             final_json = json.dumps(
@@ -2725,10 +2726,9 @@ class CloudManager:
     def WPScan(self):
         try:
 
-            path = '/home/%s/public_html' % (self.data['domainName'])
-
-            command = 'wp core version --allow-root --skip-plugins --skip-themes --path=%s 2>/dev/null' % (path)
-            result = ProcessUtilities.outputExecutioner(command, None, True)
+            website = Websites.objects.get(domain=self.data['domainName'])
+            command = site_wordpress_command(website.domain, 'core', 'version', '--skip-plugins', '--skip-themes')
+            result = ProcessUtilities.outputExecutioner(command + ' 2>/dev/null', website.externalApp, True)
 
             if result.find('Error:') > -1:
                 final_dic = {'status': 0, 'fetchStatus': 0,

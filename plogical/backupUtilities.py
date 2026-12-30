@@ -2266,18 +2266,12 @@ class backupUtilities:
                         ai = ApplicationInstaller(None, None)
                         ai.installWPCLI()
 
-                    path = '/home/%s/public_html' % (self.extraArgs['domain'])
-                    command = "wp search-replace '%s' '%s' --path=%s --allow-root" % (self.extraArgs['sourceDomain'], self.extraArgs['domain'], path)
-                    ProcessUtilities.outputExecutioner(command)
-
-                    command = "wp search-replace 'www.%s' '%s' --path=%s --allow-root" % (
-                    self.extraArgs['sourceDomain'], self.extraArgs['domain'], path)
-                    ProcessUtilities.outputExecutioner(command)
-
-                    command = "wp search-replace 'www.%s' '%s' --path=%s --allow-root" % (
-                        self.extraArgs['domain'], self.extraArgs['domain'], path)
-                    ProcessUtilities.outputExecutioner(command)
-
+                    # WordPress runs the website's own code: always as the website's user.
+                    from plogical.wordpressInstallerUtilities import site_wordpress_command
+                    source, target = self.extraArgs['sourceDomain'], self.website.domain
+                    for old in (source, 'www.' + source, 'www.' + target):
+                        ProcessUtilities.outputExecutioner(
+                            site_wordpress_command(target, 'search-replace', old, target), self.website.externalApp)
 
             command = 'rm -rf %s' % (self.extractedPath)
             ProcessUtilities.executioner(command)

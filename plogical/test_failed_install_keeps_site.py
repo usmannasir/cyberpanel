@@ -1,6 +1,7 @@
 """A failed or refused installation leaves the website it was started for as it was."""
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -11,6 +12,7 @@ from unittest import mock
 
 from plogical import wordpressInstallerUtilities as utilities
 from plogical.panelLogCleanup import remove_logged_arguments
+from plogical.siteValues import install_folder, is_site_email
 from plogical.test_php_restart_marker import load_methods
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,6 +77,7 @@ class InstallerCase(unittest.TestCase):
             os=os, subprocess=subprocess, time=mock.Mock(), shlex=__import__('shlex'), logging=self.log,
             ProcessUtilities=self.process, ChildDomains=self.children, Websites=self.websites,
             Databases=mock.Mock(), mysqlUtilities=self.mysql, PHPManager=php, installUtilities=mock.Mock(),
+            install_folder=install_folder, is_site_email=is_site_email,
             ApacheVhost=mock.Mock(serviceName='httpd', configBasePath=self.base + '/'), secrets=mock.Mock(), hashlib=mock.Mock(),
             randint=lambda low, high: next(self.random), run_as_site_user=lambda command, user: self.process.run(command))
         loaded = load_methods('plogical/applicationInstaller.py', 'ApplicationInstaller',
@@ -178,6 +181,26 @@ class ExistingFilesTests(InstallerCase):
                 getattr(self.installer(home='0', path='.'), method)()
                 self.assertEqual('Successfully Installed. [200]', self.status_text())
                 self.assertEqual([], self.files())
+
+    def test_every_value_of_the_mautic_form_stays_one_word(self):
+        self.process.answer = lambda command: 'Install complete'
+        self.installer(username="Ann O'Neil", password='two words "and" $signs').installMautic()
+        command, = [item for item in self.process.commands if 'mautic:install' in item]
+        words = shlex.split(command)
+        self.assertEqual(['bin/console', 'mautic:install', 'http://shop.example.test'], words[3:6])
+        self.assertIn("--admin_username=Ann O'Neil", words)
+        self.assertIn('--admin_password=two words "and" $signs', words)
+        self.assertEqual('--force', words[-1])
+        archive, = [shlex.split(item)[2] for item in self.process.commands if item.startswith('wget ')]
+        self.assertEqual(self.site, os.path.dirname(archive))
+
+    def test_an_address_or_a_folder_that_is_none_starts_nothing(self):
+        for arguments in ({'email': 'no address'}, {'home': '0', 'path': '../other'}, {'home': '0', 'path': 'a b'},
+                          {'home': '0', 'path': '/etc'}, {'home': '0', 'path': ''}):
+            self.installer(**arguments).installMautic()
+            self.assertIn('[404]', self.status_text(), arguments)
+        self.assertEqual([], self.process.commands)
+        self.type.dbCreation.assert_not_called()
 
     def test_the_index_page_is_not_counted_where_it_is_replaced(self):
         self.assertTrue(utilities.build_directory_probe('/a', ('index.html',)).startswith(

@@ -36,7 +36,7 @@ class BackupScheduleRetentionTests(unittest.TestCase):
         ), mock.patch(
             'backup.backupManager.Administrator.objects.get', return_value=SimpleNamespace()
         ), mock.patch(
-            'backup.backupManager.NormalBackupJobs.objects.get', return_value=job
+            'backup.backupManager.scheduleAccess.managed_job', return_value=job
         ):
             response = BackupManager().changeAccountFrequencyNormal(request=request)
 
@@ -66,7 +66,7 @@ class BackupScheduleRetentionTests(unittest.TestCase):
         ), mock.patch(
             'backup.backupManager.Administrator.objects.get', return_value=SimpleNamespace()
         ), mock.patch(
-            'backup.backupManager.NormalBackupJobs.objects.get', return_value=job
+            'backup.backupManager.scheduleAccess.managed_job', return_value=job
         ):
             response = BackupManager().changeAccountFrequencyNormal(request=request)
 
@@ -100,7 +100,9 @@ class BackupScheduleRetentionTests(unittest.TestCase):
         ), mock.patch(
             'backup.backupManager.ACLManager.currentContextPermission', return_value=1
         ), mock.patch(
-            'backup.backupManager.NormalBackupJobs.objects.get', return_value=job
+            'backup.backupManager.Administrator.objects.get', return_value=SimpleNamespace()
+        ), mock.patch(
+            'backup.backupManager.scheduleAccess.managed_job', return_value=job
         ), mock.patch(
             's3Backups.s3Backups.S3Backups.getPagination', return_value={'pages': 1}
         ), mock.patch(

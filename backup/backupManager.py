@@ -45,6 +45,7 @@ from plogical.normalBackupUtilities import (
 from django.http import JsonResponse
 from cyberpanel_version import version_at_least
 from plogical.errorPage import error_page
+from backup import scheduleAccess
 from plogical.securityUtils import is_safe_numeric_id, is_safe_remote_host
 
 class BackupManager:
@@ -1031,7 +1032,8 @@ class BackupManager:
         try:
             currentACL = ACLManager.loadedACL(userID)
 
-            if ACLManager.currentContextPermission(currentACL, 'scheduleBackups') == 0:
+            # These entries of the crontab are the server's, not a user's.
+            if currentACL['admin'] != 1:
                 return ACLManager.loadErrorJson('fetchStatus', 0)
 
             records = backupSchedules.objects.all()
@@ -1080,6 +1082,7 @@ class BackupManager:
             if ACLManager.currentContextPermission(currentACL, 'scheduleBackups') == 0:
                 return ACLManager.loadErrorJson('scheduleStatus', 0)
 
+            admin = Administrator.objects.get(pk=userID)
             nbd = NormalBackupDests.objects.get(name=selectedAccount)
 
             config = {'frequency': backupFrequency,
@@ -1088,18 +1091,26 @@ class BackupManager:
             # Check if a job with this name already exists
             existing_job = NormalBackupJobs.objects.filter(name=name).first()
             if existing_job:
+                existing_job = scheduleAccess.managed_job(name, admin, currentACL)
+                if existing_job is None:
+                    return HttpResponse(json.dumps({
+                        'status': 0, 'scheduleStatus': 0,
+                        'error_message': 'This name is in use. Please choose another name for the schedule.'}))
                 # Update existing job instead of creating a new one
                 existing_job.owner = nbd
+                config[scheduleAccess.CREATED_BY] = scheduleAccess.created_by(existing_job, admin)
                 existing_job.config = json.dumps(config)
                 existing_job.save()
             else:
                 # A new schedule on a One-Click Backup destination covers every
                 # website until websites are chosen for it. With none chosen it
-                # backed up nothing, night after night.
-                if BackupManager.isOneClickDestination(nbd.name):
+                # backed up nothing, night after night. Only an administrator
+                # may back up every website.
+                if currentACL['admin'] == 1 and BackupManager.isOneClickDestination(nbd.name):
                     config[IncScheduler.allSites] = 'all'
 
                 # Create new job
+                config[scheduleAccess.CREATED_BY] = admin.pk
                 nbj = NormalBackupJobs(owner=nbd, name=name, config=json.dumps(config))
                 nbj.save()
 
@@ -1114,7 +1125,8 @@ class BackupManager:
         try:
             currentACL = ACLManager.loadedACL(userID)
 
-            if ACLManager.currentContextPermission(currentACL, 'scheduleBackups') == 0:
+            # These entries of the crontab are the server's, not a user's.
+            if currentACL['admin'] != 1:
                 return ACLManager.loadErrorJson('scheduleStatus', 0)
 
             backupDest = data['destLoc']
@@ -1702,11 +1714,9 @@ class BackupManager:
             if ACLManager.currentContextPermission(currentACL, 'scheduleBackups') == 0:
                 return ACLManager.loadErrorJson('scheduleStatus', 0)
 
-            try:
-                nbd = NormalBackupJobs.objects.get(name=selectedAccount)
-            except NormalBackupJobs.MultipleObjectsReturned:
-                # If multiple jobs exist with same name, get the first one
-                nbd = NormalBackupJobs.objects.filter(name=selectedAccount).first()
+            nbd = scheduleAccess.managed_job(selectedAccount, Administrator.objects.get(pk=userID), currentACL)
+            if nbd is None:
+                return ACLManager.loadErrorJson('scheduleStatus', 0)
 
             websites = nbd.normalbackupsites_set.all()
 
@@ -1802,8 +1812,10 @@ class BackupManager:
 
             alljbs = []
 
+            admin = Administrator.objects.get(pk=userID)
             for items in allJobs:
-                alljbs.append(items.name)
+                if scheduleAccess.may_manage(items, admin, currentACL):
+                    alljbs.append(items.name)
 
             data_ret = {'status': 1, 'jobs': alljbs}
             json_data = json.dumps(data_ret)
@@ -1828,13 +1840,13 @@ class BackupManager:
             selectedJob = data['selectedJob']
             type = data['type']
 
-            try:
-                nbj = NormalBackupJobs.objects.get(name=selectedJob)
-            except NormalBackupJobs.MultipleObjectsReturned:
-                # If multiple jobs exist with same name, get the first one
-                nbj = NormalBackupJobs.objects.filter(name=selectedJob).first()
+            nbj = scheduleAccess.managed_job(selectedJob, Administrator.objects.get(pk=userID), currentACL)
+            if nbj is None:
+                return ACLManager.loadErrorJson('scheduleStatus', 0)
 
             if type == 'all':
+                if currentACL['admin'] != 1:
+                    return ACLManager.loadErrorJson('scheduleStatus', 0)
                 config = json.loads(nbj.config)
 
                 try:
@@ -1856,6 +1868,9 @@ class BackupManager:
                 return HttpResponse(json_data)
 
             selectedWebsite = data['selectedWebsite']
+
+            if not scheduleAccess.owns(selectedWebsite, Administrator.objects.get(pk=userID), currentACL):
+                return ACLManager.loadErrorJson('scheduleStatus', 0)
 
             website = Websites.objects.get(domain=selectedWebsite)
 
@@ -1884,11 +1899,9 @@ class BackupManager:
             selectedJob = data['selectedJob']
             selectedWebsite = data['website']
 
-            try:
-                nbj = NormalBackupJobs.objects.get(name=selectedJob)
-            except NormalBackupJobs.MultipleObjectsReturned:
-                # If multiple jobs exist with same name, get the first one
-                nbj = NormalBackupJobs.objects.filter(name=selectedJob).first()
+            nbj = scheduleAccess.managed_job(selectedJob, Administrator.objects.get(pk=userID), currentACL)
+            if nbj is None:
+                return ACLManager.loadErrorJson('scheduleStatus', 0)
             website = Websites.objects.get(domain=selectedWebsite)
 
             if ACLManager.currentContextPermission(currentACL, 'scheduleBackups') == 0:
@@ -1921,11 +1934,9 @@ class BackupManager:
             backupFrequency = data['backupFrequency']
 
 
-            try:
-                nbj = NormalBackupJobs.objects.get(name=selectedJob)
-            except NormalBackupJobs.MultipleObjectsReturned:
-                # If multiple jobs exist with same name, get the first one
-                nbj = NormalBackupJobs.objects.filter(name=selectedJob).first()
+            nbj = scheduleAccess.managed_job(selectedJob, Administrator.objects.get(pk=userID), currentACL)
+            if nbj is None:
+                return ACLManager.loadErrorJson('scheduleStatus', 0)
 
             if ACLManager.currentContextPermission(currentACL, 'scheduleBackups') == 0:
                 return ACLManager.loadErrorJson('scheduleStatus', 0)
@@ -1962,11 +1973,9 @@ class BackupManager:
 
             selectedJob = data['selectedJob']
 
-            try:
-                nbj = NormalBackupJobs.objects.get(name=selectedJob)
-            except NormalBackupJobs.MultipleObjectsReturned:
-                # If multiple jobs exist with same name, get the first one
-                nbj = NormalBackupJobs.objects.filter(name=selectedJob).first()
+            nbj = scheduleAccess.managed_job(selectedJob, Administrator.objects.get(pk=userID), currentACL)
+            if nbj is None:
+                return ACLManager.loadErrorJson('scheduleStatus', 0)
 
             if ACLManager.currentContextPermission(currentACL, 'scheduleBackups') == 0:
                 return ACLManager.loadErrorJson('scheduleStatus', 0)
@@ -1998,11 +2007,9 @@ class BackupManager:
             if ACLManager.currentContextPermission(currentACL, 'scheduleBackups') == 0:
                 return ACLManager.loadErrorJson('scheduleStatus', 0)
 
-            try:
-                nbj = NormalBackupJobs.objects.get(name=selectedJob)
-            except NormalBackupJobs.MultipleObjectsReturned:
-                # If multiple jobs exist with same name, get the first one
-                nbj = NormalBackupJobs.objects.filter(name=selectedJob).first()
+            nbj = scheduleAccess.managed_job(selectedJob, Administrator.objects.get(pk=userID), currentACL)
+            if nbj is None:
+                return ACLManager.loadErrorJson('scheduleStatus', 0)
 
             logs = nbj.normalbackupjoblogs_set.all().order_by('-id')
 

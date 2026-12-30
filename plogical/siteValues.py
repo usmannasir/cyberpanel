@@ -59,6 +59,14 @@ def child_folder(path, website):
     return path
 
 
+def install_folder(value):
+    """The folder below a website in which an application is installed, or ValueError."""
+    if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9_.][A-Za-z0-9._/-]{0,200}', value) \
+            or '..' in value or '//' in value or '/-' in value:
+        raise ValueError('The folder may contain letters, digits, and the signs . _ - and / only.')
+    return value.rstrip('/')
+
+
 def in_the_folder(path, website, action, missing=1):
     """A command for root that acts on one entry of a website's home, and on nothing that lies elsewhere.
 

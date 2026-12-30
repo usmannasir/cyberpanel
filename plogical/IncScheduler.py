@@ -24,6 +24,7 @@ from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 from plogical.backupSchedule import backupSchedule
+from plogical.wordpressInstallerUtilities import site_wordpress_command
 from plogical.normalBackupUtilities import (
     backup_failure_detail,
     backup_failure_notice,
@@ -1353,28 +1354,26 @@ Automatic backup failed for %s on %s.
                 except:
                     config = {}
 
+                # WordPress runs the website's own code: always as the website's user.
+                website = Websites.objects.get(domain=config['domainName'])
+
+                def update(*arguments):
+                    ProcessUtilities.executioner(site_wordpress_command(website.domain, *arguments), website.externalApp)
+
                 ### Core Updates
 
                 if config['updates'] == 'Minor and Security Updates':
-                    command = 'wp core update --minor --allow-root --path=/home/%s/public_html' % (config['domainName'])
-                    ProcessUtilities.executioner(command)
+                    update('core', 'update', '--minor')
                 elif config['updates'] == 'All (minor and major)':
-                    command = 'wp core update --allow-root --path=/home/%s/public_html' % (config['domainName'])
-                    ProcessUtilities.executioner(command)
+                    update('core', 'update')
 
-                ### Plugins, for plugins we will do minor updates only.
+                ### Plugins and themes: minor updates only.
 
                 if config['pluginUpdates'] == 'Enabled':
-                    command = 'wp plugin update --all --minor --allow-root --path=/home/%s/public_html' % (
-                        config['domainName'])
-                    ProcessUtilities.executioner(command)
-
-                ### Themes, for plugins we will do minor updates only.
+                    update('plugin', 'update', '--all', '--minor')
 
                 if config['themeUpdates'] == 'Enabled':
-                    command = 'wp theme update --all --minor --allow-root --path=/home/%s/public_html' % (
-                        config['domainName'])
-                    ProcessUtilities.executioner(command)
+                    update('theme', 'update', '--all', '--minor')
 
             except BaseException as msg:
                 logging.writeToFile('%s. [WPUpdates:767]' % (str(msg)))

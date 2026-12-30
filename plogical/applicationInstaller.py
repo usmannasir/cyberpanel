@@ -57,6 +57,7 @@ from plogical.wordpressInstallerUtilities import (
 )
 from plogical.scannerFileAccess import run_as_site_user
 from plogical.backupStaging import is_job_folder
+from plogical.siteValues import install_folder, is_site_email
 from managePHP.phpConfig import stored_php_selection
 from random import randint
 import secrets
@@ -250,6 +251,11 @@ class ApplicationInstaller(multi.Thread):
             statusFile.writelines('Setting up paths,0')
             statusFile.close()
 
+            if home == '0':
+                self.extraArgs['path'] = install_folder(self.extraArgs['path'])
+            if not is_site_email(email):
+                raise BaseException('Please enter a valid email address.')
+
             self.InstallNodeJS()
             from plogical.upgrade import Upgrade
             ApplicationInstaller.setupComposer()
@@ -346,7 +352,7 @@ class ApplicationInstaller(multi.Thread):
                 raise BaseException("Specified path must be inside virtual host home.")
 
             if not os.path.exists(finalPath):
-                command = 'mkdir -p ' + finalPath
+                command = 'mkdir -p ' + shlex.quote(finalPath)
                 ProcessUtilities.executioner(command, externalApp)
 
             ## checking for directories/files
@@ -366,17 +372,18 @@ class ApplicationInstaller(multi.Thread):
 
             ### Download Mautic ZIP archive directly
             mauticUrl = "https://github.com/mautic/mautic/releases/download/6.0.3/6.0.3.zip"
-            mauticZip = f"/tmp/mautic-6.0.3.zip"
+            # In the website's own folder: a name in /tmp can be taken by any account.
+            mauticZip = os.path.join(finalPath, "mautic-6.0.3.zip")
             
-            command = f'wget -O {mauticZip} {mauticUrl}'
+            command = f'wget -O {shlex.quote(mauticZip)} {mauticUrl}'
             ProcessUtilities.outputExecutioner(command, externalApp, None)
             
             ### Extract to final path
-            command = f'unzip -qo {mauticZip} -d {finalPath}'
+            command = f'unzip -qo {shlex.quote(mauticZip)} -d {shlex.quote(finalPath)}'
             ProcessUtilities.outputExecutioner(command, externalApp, None)
             
             ### Clean up zip file
-            command = f'rm -f {mauticZip}'
+            command = f'rm -f {shlex.quote(mauticZip)}'
             ProcessUtilities.outputExecutioner(command, externalApp, None)
 
             statusFile = open(tempStatusPath, 'w')
@@ -397,7 +404,12 @@ class ApplicationInstaller(multi.Thread):
                 finalURL = domainName
 
 
-            command = f"{phpPath} -d memory_limit=256M bin/console mautic:install http://{finalURL} --db_driver='pdo_mysql' --db_host='localhost' --db_port='3306' --db_name='{dbName}' --db_user='{dbUser}' --db_password='{dbPassword}' --db_backup_tables='false' --admin_firstname='Admin' --admin_lastname='User' --admin_username='{username}' --admin_email='{email}' --admin_password='{password}' --force"
+            command = ' '.join(shlex.quote(word) for word in (
+                phpPath, '-d', 'memory_limit=256M', 'bin/console', 'mautic:install', f'http://{finalURL}',
+                '--db_driver=pdo_mysql', '--db_host=localhost', '--db_port=3306', f'--db_name={dbName}',
+                f'--db_user={dbUser}', f'--db_password={dbPassword}', '--db_backup_tables=false',
+                '--admin_firstname=Admin', '--admin_lastname=User', f'--admin_username={username}',
+                f'--admin_email={email}', f'--admin_password={password}', '--force'))
 
             result = ProcessUtilities.outputExecutioner(command, externalApp, None, finalPath)
 
@@ -415,7 +427,7 @@ class ApplicationInstaller(multi.Thread):
             ### fix incorrect rules in .htaccess of mautic
 
             if ProcessUtilities.decideServer() == ProcessUtilities.ent:
-                htAccessPath = f'{finalPath}.htaccess'
+                htAccessPath = shlex.quote(os.path.join(finalPath, '.htaccess'))
 
                 command = f"sed -i '/# Fallback for Apache < 2.4/,/<\/IfModule>/d' {htAccessPath}"
                 ProcessUtilities.executioner(command, externalApp, True)
@@ -949,7 +961,7 @@ class ApplicationInstaller(multi.Thread):
                 raise BaseException("Specified path must be inside virtual host home.")
 
             ### if directory already exists no issues.
-            command = 'mkdir -p ' + finalPath
+            command = 'mkdir -p ' + shlex.quote(finalPath)
             ProcessUtilities.executioner(command, externalApp)
 
             ## checking for directories/files
@@ -1062,7 +1074,7 @@ class ApplicationInstaller(multi.Thread):
 
             ### install CyberSMTP
 
-            command = f"{FinalPHPPath} -d error_reporting=0 /usr/bin/wp plugin install https://github.com/usmannasir/CyberSMTP/archive/refs/heads/main.zip --allow-root --path=" + finalPath
+            command = f"{FinalPHPPath} -d error_reporting=0 /usr/bin/wp plugin install https://github.com/usmannasir/CyberSMTP/archive/refs/heads/main.zip --allow-root --path=" + shlex.quote(finalPath)
             result = ProcessUtilities.outputExecutioner(command, externalApp)
             
             if os.path.exists(ProcessUtilities.debugPath):
@@ -1071,7 +1083,7 @@ class ApplicationInstaller(multi.Thread):
             if result.find('Success:') == -1:
                 raise BaseException(result)
             
-            command = f"{FinalPHPPath} -d error_reporting=0 /usr/bin/wp plugin activate CyberSMTP --allow-root --path=" + finalPath
+            command = f"{FinalPHPPath} -d error_reporting=0 /usr/bin/wp plugin activate CyberSMTP --allow-root --path=" + shlex.quote(finalPath)
             result = ProcessUtilities.outputExecutioner(command, externalApp)
             
             if os.path.exists(ProcessUtilities.debugPath):
@@ -1085,19 +1097,19 @@ class ApplicationInstaller(multi.Thread):
             try:
                 if self.extraArgs['updates']:
                     if self.extraArgs['updates'] == 'Disabled':
-                        command = f"{FinalPHPPath} -d error_reporting=0 /usr/bin/wp config set WP_AUTO_UPDATE_CORE false --raw --allow-root --path=" + finalPath
+                        command = f"{FinalPHPPath} -d error_reporting=0 /usr/bin/wp config set WP_AUTO_UPDATE_CORE false --raw --allow-root --path=" + shlex.quote(finalPath)
                         result = ProcessUtilities.outputExecutioner(command, externalApp)
 
                         if result.find('Success:') == -1:
                             raise BaseException(result)
                     elif self.extraArgs['updates'] == 'Minor and Security Updates':
-                        command = f"{FinalPHPPath} -d error_reporting=0 /usr/bin/wp config set WP_AUTO_UPDATE_CORE minor --allow-root --path=" + finalPath
+                        command = f"{FinalPHPPath} -d error_reporting=0 /usr/bin/wp config set WP_AUTO_UPDATE_CORE minor --allow-root --path=" + shlex.quote(finalPath)
                         result = ProcessUtilities.outputExecutioner(command, externalApp)
 
                         if result.find('Success:') == -1:
                             raise BaseException(result)
                     else:
-                        command = f"{FinalPHPPath} -d error_reporting=0 /usr/bin/wp config set WP_AUTO_UPDATE_CORE true --raw --allow-root --path=" + finalPath
+                        command = f"{FinalPHPPath} -d error_reporting=0 /usr/bin/wp config set WP_AUTO_UPDATE_CORE true --raw --allow-root --path=" + shlex.quote(finalPath)
                         result = ProcessUtilities.outputExecutioner(command, externalApp)
 
                         if result.find('Success:') == -1:
@@ -1108,7 +1120,7 @@ class ApplicationInstaller(multi.Thread):
             try:
                 if self.extraArgs['appsSet'] == 'WordPress + LSCache + Classic Editor':
 
-                    command = "wp plugin install classic-editor --allow-root --path=" + finalPath
+                    command = "wp plugin install classic-editor --allow-root --path=" + shlex.quote(finalPath)
                     result = ProcessUtilities.outputExecutioner(command, externalApp)
 
                     if result.find('Success:') == -1:
@@ -1118,7 +1130,7 @@ class ApplicationInstaller(multi.Thread):
                     statusFile.writelines('Activating Classic Editor Plugin,90')
                     statusFile.close()
 
-                    command = "wp plugin activate classic-editor --allow-root --path=" + finalPath
+                    command = "wp plugin activate classic-editor --allow-root --path=" + shlex.quote(finalPath)
                     result = ProcessUtilities.outputExecutioner(command, externalApp)
 
                     if result.find('Success:') == -1:
@@ -1126,7 +1138,7 @@ class ApplicationInstaller(multi.Thread):
 
                 elif self.extraArgs['appsSet'] == 'WordPress + LSCache + WooCommerce':
 
-                    command = "wp plugin install woocommerce --allow-root --path=" + finalPath
+                    command = "wp plugin install woocommerce --allow-root --path=" + shlex.quote(finalPath)
                     result = ProcessUtilities.outputExecutioner(command, externalApp)
 
                     if result.find('Success:') == -1:
@@ -1136,7 +1148,7 @@ class ApplicationInstaller(multi.Thread):
                     statusFile.writelines('Activating WooCommerce Plugin,90')
                     statusFile.close()
 
-                    command = "wp plugin activate woocommerce --allow-root --path=" + finalPath
+                    command = "wp plugin activate woocommerce --allow-root --path=" + shlex.quote(finalPath)
                     result = ProcessUtilities.outputExecutioner(command, externalApp)
 
                     if result.find('Success:') == -1:
@@ -1150,16 +1162,18 @@ class ApplicationInstaller(multi.Thread):
                 if self.extraArgs['SavedPlugins'] == True:
                     AllPluginList = self.extraArgs['AllPluginsList']
                     for i in range(len(AllPluginList)):
-                        # command = "wp plugin install " + AllPluginList[i]+ "--allow-root --path=" + finalPath
+                        if AllPluginList[i].startswith('-'):
+                            raise BaseException('Not the name of a plugin: %s' % AllPluginList[i])
+                        # command = "wp plugin install " + AllPluginList[i]+ "--allow-root --path=" + shlex.quote(finalPath)
                         command = f"{FinalPHPPath} -d error_reporting=0 /usr/bin/wp plugin install %s --allow-root --path=%s" % (
-                        AllPluginList[i], finalPath)
+                        shlex.quote(AllPluginList[i]), shlex.quote(finalPath))
                         result = ProcessUtilities.outputExecutioner(command, externalApp)
 
                         if result.find('Success:') == -1:
                             raise BaseException(result)
 
                         command = f"{FinalPHPPath} -d error_reporting=0 /usr/bin/wp plugin activate %s --allow-root --path=%s" % (
-                        AllPluginList[i], finalPath)
+                        shlex.quote(AllPluginList[i]), shlex.quote(finalPath))
                         result = ProcessUtilities.outputExecutioner(command, externalApp)
             except BaseException as msg:
                 logging.writeToFile("Error in istall plugin bucket: %s" % str(msg))
@@ -1221,6 +1235,11 @@ class ApplicationInstaller(multi.Thread):
             password = self.extraArgs['password']
             tempStatusPath = self.extraArgs['tempStatusPath']
             self.tempStatusPath = tempStatusPath
+
+            if home == '0':
+                self.extraArgs['path'] = install_folder(self.extraArgs['path'])
+            if not is_site_email(email):
+                raise BaseException('Please enter a valid email address.')
 
             FNULL = open(os.devnull, 'w')
 
@@ -1298,7 +1317,7 @@ class ApplicationInstaller(multi.Thread):
                 raise BaseException('Specified path must be inside virtual host home.')
 
             ### create folder if exists then move on
-            command = 'mkdir -p ' + finalPath
+            command = 'mkdir -p ' + shlex.quote(finalPath)
             ProcessUtilities.executioner(command, externalApp)
 
             ## checking for directories/files
@@ -1308,7 +1327,7 @@ class ApplicationInstaller(multi.Thread):
 
             ### remove index.html
 
-            command = "rm -rf " + finalPath + "index.html"
+            command = 'rm -rf ' + shlex.quote(finalPath + 'index.html')
             ProcessUtilities.executioner(command, externalApp)
 
             ### lets first find php path
@@ -1336,13 +1355,13 @@ class ApplicationInstaller(multi.Thread):
 
             pVersion = ProcessUtilities.fetch_latest_prestashop_version()
 
-            command = f"wget https://github.com/PrestaShop/PrestaShop/releases/download/{pVersion}/prestashop_{pVersion}.zip -P {finalPath}"
+            command = f"wget https://github.com/PrestaShop/PrestaShop/releases/download/{pVersion}/prestashop_{pVersion}.zip -P {shlex.quote(finalPath)}"
             ProcessUtilities.executioner(command, externalApp)
 
-            command = "unzip -o %sprestashop_%s.zip -d " % (finalPath, pVersion) + finalPath
+            command = 'unzip -o %s -d %s' % (shlex.quote('%sprestashop_%s.zip' % (finalPath, pVersion)), shlex.quote(finalPath))
             ProcessUtilities.executioner(command, externalApp)
 
-            command = "unzip -o %sprestashop.zip -d " % (finalPath) + finalPath
+            command = 'unzip -o %s -d %s' % (shlex.quote(finalPath + 'prestashop.zip'), shlex.quote(finalPath))
             ProcessUtilities.executioner(command, externalApp)
 
             ##
@@ -1362,15 +1381,15 @@ class ApplicationInstaller(multi.Thread):
             statusFile.writelines('Installing and configuring PrestaShop..,60')
             statusFile.close()
 
-            command = f"{phpPath} " + finalPath + "install/index_cli.php --domain=" + finalURL + \
-                      " --db_server=localhost --db_name=" + dbName + " --db_user=" + dbUser + " --db_password=" + dbPassword \
-                      + " --name='" + shopName + "' --firstname=" + firstName + " --lastname=" + lastName + \
-                      " --email=" + email + " --password=" + password
+            command = ' '.join(shlex.quote(word) for word in (
+                phpPath, finalPath + 'install/index_cli.php', '--domain=' + finalURL, '--db_server=localhost',
+                '--db_name=' + dbName, '--db_user=' + dbUser, '--db_password=' + dbPassword, '--name=' + shopName,
+                '--firstname=' + firstName, '--lastname=' + lastName, '--email=' + email, '--password=' + password))
             ProcessUtilities.executioner(command, externalApp)
 
             ##
 
-            command = "rm -rf " + finalPath + "install"
+            command = 'rm -rf ' + shlex.quote(finalPath + 'install')
             ProcessUtilities.executioner(command, externalApp)
 
             statusFile = open(tempStatusPath, 'w')
