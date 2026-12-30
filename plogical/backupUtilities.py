@@ -52,6 +52,7 @@ from cyberpanel_version import (
     backup_uses_full_directory_layout,
 )
 from plogical.backupIntegrity import safe_extract, backup_command_error
+from plogical.websiteSuspension import validate_stored_domain
 from plogical.backupMetadata import backup_includes_mail_domain, backup_uses_apache
 from plogical.backupExcludes import rsync_exclude_arguments
 from managePHP.phpConfig import stored_php_selection
@@ -377,6 +378,12 @@ class backupUtilities:
             return 0, str(msg), 'None'
 
     @staticmethod
+    def writeSiteStatus(status, message, externalApp):
+        """Write the progress of a backup into the website's folder, as the website's account."""
+        command = 'echo %s > %s' % (shlex.quote(message), shlex.quote(status))
+        ProcessUtilities.executioner(command, externalApp, True)
+
+    @staticmethod
     def startBackup(tempStoragePath, backupName, backupPath, metaPath=None):
         try:
 
@@ -386,11 +393,6 @@ class backupUtilities:
             ##### Writing the name of backup file.
 
             ## /home/example.com/backup/backupFileName
-            pidFile = f'{backupPath}startBackup'
-            writeToFile = open(pidFile, 'w')
-            writeToFile.writelines(str(os.getpid()))
-            writeToFile.close()
-
             backupFileNamePath = os.path.join(backupPath, "backupFileName")
             logging.CyberCPLogFileWriter.statusWriter(backupFileNamePath, backupName)
 
@@ -469,32 +471,24 @@ class backupUtilities:
                 '%s: %s [startBackup][5009]' % (backupName, msg))
             logging.CyberCPLogFileWriter.statusWriter(status, "Aborted, " + str(msg) + ".[365] [5009]")
             print(f"Aborted, {str(msg)}.[365] [5009]")
-        try:
-            os.remove(pidFile)
-        except:
-            pass
 
     @staticmethod
-    def BackupRoot(tempStoragePath, backupName, backupPath, metaPath=None, externalApp = None, CPHomeStorage=None):
+    def BackupRoot(tempStoragePath, backupName, backupPath, backupDomain, CPHomeStorage):
+        """The part of a backup that needs root: certificates, web server configuration and mail.
 
-        ## /home/example.com/backup/backup-example.com-02.13.2018_10-24-52 -- tempStoragePath
-        ## /home/example.com/backup - backupPath
-        ## /home/backup/<random_number> - CPHomeStorage
-
-        ### CPHomeStorage /home/cyberpanel/<random_number>
-
-
-        pidFile = '%sBackupRoot' % (backupPath)
-
-        writeToFile = open(pidFile, 'w')
-        writeToFile.writelines(str(os.getpid()))
-        writeToFile.close()
+        It runs after the website's own account has worked in the backup
+        folder, and that account may change anything there at any time.
+        Whose certificates, configuration and mail are collected is therefore
+        decided by the panel's own records, never by a file in that folder,
+        and nothing in that folder is written, changed or deleted as root:
+        those steps run as the website's account.
+        """
+        website = Websites.objects.get(domain=backupDomain)
+        externalApp = website.externalApp
+        domainName = validate_stored_domain(website.domain)
 
         status = os.path.join(backupPath, 'status')
-        metaPathInBackup = os.path.join(tempStoragePath, 'meta.xml')
-        backupMetaData = ElementTree.parse(metaPathInBackup)
 
-        domainName = backupMetaData.find('masterDomain').text
         ##### Saving SSL Certificates if any
 
         sslStoragePath = '/etc/letsencrypt/live/' + domainName
@@ -534,17 +528,11 @@ class backupUtilities:
         if os.path.exists(finalConfPathApache):
             copy(finalConfPathApache, f'{CPHomeStorage}/apache.conf')
 
-        childDomains = backupMetaData.findall('ChildDomains/domain')
-
-        try:
-            for childDomain in childDomains:
-
-                actualChildDomain = childDomain.find('domain').text
-                childPath = childDomain.find('path').text
-
+        for childDomain in website.childdomains_set.all():
+            try:
+                actualChildDomain = validate_stored_domain(childDomain.domain)
 
                 completPathToConf = f'{backupUtilities.Server_root}/conf/vhosts/{actualChildDomain}/vhost.conf'
-                TempConfPath = f'/home/cyberpanel/{actualChildDomain}.vhost.conf'
 
                 if os.path.exists(completPathToConf):
                     #copy(completPathToConf, f'{tempStoragePath}/{actualChildDomain}.vhost.conf')
@@ -570,39 +558,15 @@ class backupUtilities:
                 sslStoragePath = f'/etc/letsencrypt/live/{actualChildDomain}'
 
                 if os.path.exists(sslStoragePath):
-                    try:
-
-                        backupUtilities.copyCertificateFiles(sslStoragePath, CPHomeStorage,
-                                                             destinationPrefix=actualChildDomain + '.')
-                    except BaseException as msg:
-                        logging.CyberCPLogFileWriter.writeToFile(
-                            'Could not archive SSL for %s: %s [startBackup]' % (actualChildDomain, msg))
-                ## no need to do this as on line 380 whole dir will be backuped up
-
-                # if childPath.find(f'/home/{domainName}/public_html') == -1:
-                #     # copy_tree(childPath, '%s/%s-docroot' % (tempStoragePath, actualChildDomain))
-                #     command = f'cp -R {childPath} {tempStoragePath}/{actualChildDomain}-docroot'
-                #     ProcessUtilities.executioner(command, externalApp)
-        except BaseException as msg:
-            pass
-
-        ## backup emails
-
-        domainName = backupMetaData.find('masterDomain').text
-
-        if os.path.islink(status) or os.path.islink(tempStoragePath or os.path.islink(backupPath)) or os.path.islink(
-                metaPath):
-            logging.CyberCPLogFileWriter.writeToFile('symlinked.')
-            #logging.CyberCPLogFileWriter.statusWriter(status, 'Symlink attack. [365][5009]')
-            return 0
+                    backupUtilities.copyCertificateFiles(sslStoragePath, CPHomeStorage,
+                                                         destinationPrefix=actualChildDomain + '.')
+            except BaseException as msg:
+                logging.CyberCPLogFileWriter.writeToFile(
+                    'Could not archive the configuration or SSL of %s: %s [startBackup]' % (childDomain.domain, msg))
 
         ## backup email accounts
 
-        if externalApp == None:
-            logging.CyberCPLogFileWriter.statusWriter(status, "Backing up email accounts..\n")
-        else:
-            command = f"echo 'Backing up email accounts..' > {status}"
-            ProcessUtilities.executioner(command, externalApp)
+        backupUtilities.writeSiteStatus(status, 'Backing up email accounts..', externalApp)
 
         try:
 
@@ -610,16 +574,12 @@ class backupUtilities:
 
             if os.path.exists(emailPath):
                 # copy_tree(emailPath, '%s/vmail' % (tempStoragePath), preserve_symlinks=True)
-                command = f'cp -R {emailPath} {CPHomeStorage}/vmail'
+                command = 'cp -R %s %s' % (shlex.quote(emailPath), shlex.quote(f'{CPHomeStorage}/vmail'))
                 ProcessUtilities.executioner(command)
 
             ## shutil.make_archive. Creating final package.
 
-            if externalApp == None:
-                logging.CyberCPLogFileWriter.statusWriter(status, "Preparing final compressed package..\n")
-            else:
-                command = f"echo 'Preparing final compressed package..' > {status}"
-                ProcessUtilities.executioner(command, externalApp, True)
+            backupUtilities.writeSiteStatus(status, 'Preparing final compressed package..', externalApp)
 
 
             ### change own of CPHomeStorage and move data
@@ -627,7 +587,7 @@ class backupUtilities:
             command = f'chown -R {externalApp}:{externalApp} {CPHomeStorage}'
             ProcessUtilities.executioner(command)
 
-            command = f'mv {CPHomeStorage}/* {tempStoragePath}/'
+            command = 'mv %s/* %s/' % (shlex.quote(CPHomeStorage), shlex.quote(tempStoragePath))
             moveStatus, moveOutput = ProcessUtilities.outputExecutioner(command, externalApp, True, retRequired=True)
             if moveStatus != 1:
                 raise RuntimeError(backup_command_error(
@@ -637,7 +597,7 @@ class backupUtilities:
             #rmtree(tempStoragePath)
 
             filePath = f'{backupPath}/{backupName}.tar.gz'
-            command = f'tar -czf {filePath} -C {tempStoragePath} .'
+            command = 'tar -czf %s -C %s .' % (shlex.quote(filePath), shlex.quote(tempStoragePath))
             tarStatus, tarOutput = ProcessUtilities.outputExecutioner(command, externalApp, True, retRequired=True)
             if tarStatus != 1:
                 raise RuntimeError(backup_command_error('Backup archive creation failed', tarOutput))
@@ -670,43 +630,23 @@ class backupUtilities:
                     items.size = totalSize
                     items.save()
 
-            command = 'chmod 600 %s' % (os.path.join(backupPath, backupName + ".tar.gz"))
-            ProcessUtilities.executioner(command)
+            command = 'chmod 600 %s' % shlex.quote(filePath)
+            ProcessUtilities.executioner(command, externalApp)
 
-            if externalApp == None:
-                logging.CyberCPLogFileWriter.statusWriter(status, "Completed\n")
-            else:
-                command = f"echo 'Completed' > {status}"
-                ProcessUtilities.executioner(command, externalApp, True)
-
-            os.remove(pidFile)
+            backupUtilities.writeSiteStatus(status, 'Completed', externalApp)
         except BaseException as msg:
             logging.CyberCPLogFileWriter.writeToFile(
                 '%s: %s [BackupRoot][5009]' % (backupName, msg))
-            if externalApp == None:
-                logging.CyberCPLogFileWriter.statusWriter(status, '%s. [511:BackupRoot][[5009]]\n' % str(msg))
-            else:
-                command = 'echo %s > %s' % (
-                    shlex.quote('%s. [511:BackupRoot][[5009]]' % str(msg)), shlex.quote(status))
-                ProcessUtilities.executioner(command, externalApp, True)
+            backupUtilities.writeSiteStatus(status, '%s. [511:BackupRoot][[5009]]' % str(msg), externalApp)
 
-            try:
-                failedArchive = f'{backupPath}/{backupName}.tar.gz'
-                if os.path.exists(failedArchive):
-                    os.remove(failedArchive)
-            except OSError:
-                pass
+            command = 'rm -f %s' % shlex.quote(f'{backupPath}/{backupName}.tar.gz')
+            ProcessUtilities.executioner(command, externalApp)
 
             command = f'rm -rf {tempStoragePath}'
             ProcessUtilities.executioner(command, externalApp)
 
             command = f'rm -rf {CPHomeStorage}'
             ProcessUtilities.executioner(command)
-
-            try:
-                os.remove(pidFile)
-            except OSError:
-                pass
 
     @staticmethod
     def initiateBackup(tempStoragePath, backupName, backupPath):
@@ -2568,7 +2508,8 @@ def submitBackupCreation(tempStoragePath, backupName, backupPath, backupDomain):
 
         ### Now make this random directory to store data so taht we dont run any root file operations in user home dir
 
-        command = f'mkdir -p {CPHomeStorage} && chown {website.externalApp}:{website.externalApp} {CPHomeStorage}'
+        # Only root works in it until its content is complete.
+        command = f'mkdir -p {CPHomeStorage} && chmod 700 {CPHomeStorage}'
         ProcessUtilities.executioner(command, 'root', True)
 
         ##
@@ -2577,12 +2518,17 @@ def submitBackupCreation(tempStoragePath, backupName, backupPath, backupDomain):
 
         ##
 
-        command = f'mkdir -p {tempStoragePath}'
+        command = 'mkdir -p %s' % shlex.quote(tempStoragePath)
         ProcessUtilities.executioner(command, website.externalApp)
 
-        ##
+        ## An earlier backup that was started as root may have left these; the website's account could not write them.
 
-        command = f'touch {status}'
+        folder = backupPath.rstrip('/')
+        command = 'rm -f %s' % ' '.join(shlex.quote(leftover) for leftover in (
+            status, folder + '/backupFileName', folder + '/startBackup', folder + '/BackupRoot'))
+        ProcessUtilities.executioner(command, website.externalApp)
+
+        command = 'touch %s' % shlex.quote(status)
         ProcessUtilities.executioner(command, website.externalApp)
 
         result = backupUtilities.prepareBackupMeta(backupDomain, backupName, tempStoragePath, backupPath)
@@ -2596,8 +2542,10 @@ def submitBackupCreation(tempStoragePath, backupName, backupPath, backupDomain):
 
 
         metaPath = result[2]
-        command = 'chown %s:%s %s' % (website.externalApp, website.externalApp, metaPath)
-        ProcessUtilities.executioner(command)
+        # The website's account reads it but cannot change it: the databases
+        # to pack are read from it again below.
+        command = 'chown cyberpanel:%s %s && chmod 640 %s' % (website.externalApp, metaPath, metaPath)
+        ProcessUtilities.executioner(command, 'root', True)
 
         logging.CyberCPLogFileWriter.writeToFile(backupPath)
         logging.CyberCPLogFileWriter.writeToFile(tempStoragePath)
@@ -2609,11 +2557,14 @@ def submitBackupCreation(tempStoragePath, backupName, backupPath, backupDomain):
 
         output = ProcessUtilities.outputExecutioner(execPath, website.externalApp)
 
-        if output.find('[5009]') > -1:
+        # It prints this last line only when it got to its end: it may also
+        # have been stopped by "Cancel backup".
+        if output.find('[5009]') > -1 or output.find('1,None') == -1:
             logging.CyberCPLogFileWriter.writeToFile(output)
             writeToFile = open(schedulerPath, 'w')
             writeToFile.writelines(output)
             writeToFile.close()
+            ProcessUtilities.executioner('rm -rf %s' % shlex.quote(CPHomeStorage))
             return 0
 
         ## Backing up databases
@@ -2655,8 +2606,8 @@ def submitBackupCreation(tempStoragePath, backupName, backupPath, backupDomain):
 
         execPath = "sudo nice -n 10 /usr/local/CyberCP/bin/python " + virtualHostUtilities.cyberPanel + "/plogical/backupUtilities.py"
         execPath = execPath + " BackupRoot --tempStoragePath " + tempStoragePath + " --backupName " \
-                   + backupName + " --backupPath " + backupPath + ' --backupDomain ' + backupDomain + ' --metaPath %s --externalApp %s' % (
-                       result[2], website.externalApp) + f' --CPHomeStorage {CPHomeStorage}'
+                   + backupName + " --backupPath " + backupPath + ' --backupDomain ' + backupDomain \
+                   + f' --CPHomeStorage {CPHomeStorage}'
 
         ProcessUtilities.executioner(execPath, 'root')
 
@@ -2670,39 +2621,61 @@ def submitBackupCreation(tempStoragePath, backupName, backupPath, backupDomain):
     finally:
         backupUtilities.cleanupBackupMeta(metaPath)
 
+def backupProcesses(tempStoragePath, backupName):
+    """The running processes of one backup: its workers and the programs they started.
+
+    They are recognised by their own arguments, as the kernel shows them. The
+    number of a process is never taken from a file of the website.
+    """
+    found = []
+    for pid in filter(str.isdigit, os.listdir('/proc')):
+        try:
+            with open('/proc/%s/cmdline' % pid, 'rb') as source:
+                arguments = source.read().decode('utf-8', 'replace').split('\0')
+        except OSError:
+            continue
+        worker = any(argument.endswith('/plogical/backupUtilities.py') for argument in arguments)
+        if worker and '--backupName' in arguments and backupName in arguments:
+            found.append((int(pid), arguments))
+        elif os.path.basename(arguments[0]) in ('tar', 'rsync') and any(
+                argument.rstrip('/') in (tempStoragePath, tempStoragePath + '/public_html') for argument in arguments):
+            found.append((int(pid), arguments))
+    return found
+
 def cancelBackupCreation(backupCancellationDomain, fileName):
+    """Stop a running backup of a website and remove what it made so far. Runs as root."""
     try:
+        website = Websites.objects.get(domain=backupCancellationDomain)
+        if not website.backups_set.filter(fileName=fileName).exists():
+            print('0,This website has no such backup.')
+            return 0
 
-        path = f"/home/{backupCancellationDomain}/backup/pid"
+        backupPath = f"/home/{website.domain}/backup"
+        tempStoragePath = f'{backupPath}/{fileName}'
 
-        pid = open(path, "r").readlines()[0]
+        for pid, arguments in backupProcesses(tempStoragePath, fileName):
+            try:
+                rootOwned = os.stat('/proc/%s' % pid).st_uid == 0
+                os.kill(pid, signal.SIGKILL)
+            except OSError as msg:
+                logging.CyberCPLogFileWriter.writeToFile(f"{str(msg)} [cancelBackupCreation]")
+                continue
+            if rootOwned and '--CPHomeStorage' in arguments[:-1]:
+                storage = arguments[arguments.index('--CPHomeStorage') + 1]
+                if os.path.dirname(storage) == '/home/backup' and storage.rsplit('/', 1)[1].isalnum():
+                    ProcessUtilities.executioner('rm -rf %s' % shlex.quote(storage))
 
-        try:
-            os.kill(int(pid), signal.SIGKILL)
-        except BaseException as msg:
-            logging.CyberCPLogFileWriter.writeToFile(f"{str(msg)} [cancelBackupCreation]")
+        command = 'rm -rf %s %s' % (shlex.quote(tempStoragePath), shlex.quote(tempStoragePath + '.tar.gz'))
+        ProcessUtilities.executioner(command, website.externalApp)
 
-        backupPath = f"/home/{backupCancellationDomain}/backup/"
-
-        tempStoragePath = backupPath + fileName
-
-        try:
-            os.remove(f"{tempStoragePath}.tar.gz")
-        except BaseException as msg:
-            logging.CyberCPLogFileWriter.writeToFile(f"{str(msg)} [cancelBackupCreation]")
-
-        try:
-            rmtree(tempStoragePath)
-        except BaseException as msg:
-            logging.CyberCPLogFileWriter.writeToFile(f"{str(msg)} [cancelBackupCreation]")
-
-        status = open(backupPath + 'status', "w")
-        status.write("Aborted manually. [1165][5009]")
-        status.close()
+        backupUtilities.writeSiteStatus(backupPath + '/status', 'Aborted manually. [1165][5009]', website.externalApp)
+        print('1,None')
+        return 1
     except BaseException as msg:
         logging.CyberCPLogFileWriter.writeToFile(
             f"{str(msg)}  [cancelBackupCreation]")
-        print(f"0, {str(msg)}")
+        print(f"0,{str(msg)}")
+        return 0
 
 def submitRestore(backupFile, dir):
     try:
@@ -2835,7 +2808,7 @@ def main():
     elif args.function == "startBackup":
         backupUtilities.startBackup(args.tempStoragePath, args.backupName, args.backupPath, args.metaPath)
     elif args.function == "BackupRoot":
-        backupUtilities.BackupRoot(args.tempStoragePath, args.backupName, args.backupPath, args.metaPath, args.externalApp, args.CPHomeStorage)
+        backupUtilities.BackupRoot(args.tempStoragePath, args.backupName, args.backupPath, args.backupDomain, args.CPHomeStorage)
     elif args.function == 'CloudBackup':
         extraArgs = {}
         extraArgs['domain'] = args.backupDomain
