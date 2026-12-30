@@ -13,6 +13,7 @@ from plogical.backupMetadata import backup_includes_mail_domain
 from plogical.panelUserNames import new_name_refusal, restored_name_refusal
 from plogical.test_backup_restore_ssl import load_method
 from managePHP.phpConfig import stored_php_selection
+from plogical.siteValues import checked_backup_metadata
 
 
 class RestoredNameTests(unittest.TestCase):
@@ -43,7 +44,7 @@ class Users:
         self.refusal = refusal
         self.made = []
         self.saves = []
-        self.admin = SimpleNamespace(userName='admin', email='admin@example.test')
+        self.admin = SimpleNamespace(userName='admin', email='admin@example.test', pk=1)
         users = self
 
         class Administrator(SimpleNamespace):
@@ -66,10 +67,10 @@ class Users:
         raise LookupError('no such user')
 
 
-def metadata(owner):
+def metadata(owner, role='user'):
     fields = dict(userName=owner, userPassword='hash', firstName='John', lastName='Smith',
                   email='john@example.test', type='3', owner='1', token='t', api='0', securityLevel='0',
-                  state='ACTIVE', initWebsitesLimit='0', aclName='user')
+                  state='ACTIVE', initWebsitesLimit='0', aclName=role)
     if owner is None:
         fields = {}
     return ('<metaFile><masterDomain>example.test</masterDomain><phpSelection>PHP 8.3</phpSelection>'
@@ -79,12 +80,14 @@ def metadata(owner):
 
 
 class RestoredOwnerTests(unittest.TestCase):
-    def restore(self, owner, refusal=None):
+    def restore(self, owner, refusal=None, role='user'):
         self.users = Users(refusal)
         self.hosts = mock.Mock()
         self.hosts.createVirtualHost.return_value = (1, 'None')
         self.log = mock.Mock()
         namespace = dict(os=os, ElementTree=ElementTree, generate_pass=lambda length: 'starting-password',
+                         checked_backup_metadata=checked_backup_metadata,
+                         ACLManager=SimpleNamespace(isAdminACL=lambda acl: acl == 'acl:admin'),
                          stored_php_selection=stored_php_selection,
                          Administrator=self.users.model, databaseAccounts=accounts,
                          Websites=SimpleNamespace(objects=mock.Mock()),
@@ -102,7 +105,7 @@ class RestoredOwnerTests(unittest.TestCase):
             archive = Path(scratch) / 'fixture.tar.gz'
             archive.touch()
             (Path(scratch) / 'fixture').mkdir()
-            (Path(scratch) / 'fixture' / 'meta.xml').write_text(metadata(owner), encoding='utf-8')
+            (Path(scratch) / 'fixture' / 'meta.xml').write_text(metadata(owner, role), encoding='utf-8')
             self.status = str(Path(scratch) / 'fixture' / 'status')
             with mock.patch.dict('sys.modules', {'loginSystem.models': roles}):
                 return create(str(archive), 'fixture')
@@ -110,6 +113,19 @@ class RestoredOwnerTests(unittest.TestCase):
     def website_owner(self):
         # createVirtualHost(domain, email, php, externalApp, ssl, dkim, openBasedir, owner, ...)
         return self.hosts.createVirtualHost.call_args[0][7]
+
+    def test_a_backup_never_makes_an_administrator(self):
+        self.assertEqual((1, 'None'), self.restore('john', role='admin'))
+        user, = self.users.made
+        self.assertEqual(('acl:user', 3, 1), (user.acl, user.type, user.owner))
+        self.assertEqual('john', self.website_owner())
+        self.assertIn('was an administrator and was recreated as a normal user', self.log.writeToFile.call_args[0][0])
+        self.assertIn('was an administrator', self.log.statusWriter.call_args[0][1])
+
+    def test_another_role_is_kept(self):
+        self.assertEqual((1, 'None'), self.restore('john', role='reseller'))
+        self.assertEqual('acl:reseller', self.users.made[0].acl)
+        self.log.writeToFile.assert_not_called()
 
     def test_owner_is_recreated_under_the_name_from_the_backup(self):
         for name in ('john', 'John Smith', 'jürgen'):

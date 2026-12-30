@@ -1,5 +1,6 @@
 """Restoring an account must not depend on public certificate issuance."""
 import ast
+import shlex
 import os
 from pathlib import Path
 import shutil
@@ -11,6 +12,7 @@ from xml.etree import ElementTree
 
 from plogical.backupMetadata import backup_includes_mail_domain
 from managePHP.phpConfig import normalized_php_selection, stored_php_selection
+from plogical.siteValues import checked_backup_metadata
 
 
 def load_method(filename, classname, methodname, namespace):
@@ -44,6 +46,7 @@ class RestoreSSLTests(unittest.TestCase):
         # The database user starts with a password of the restore's own making.
         passwords = Mock(return_value='starting-password')
         namespace = dict(os=os, ElementTree=ElementTree, generate_pass=passwords,
+                         checked_backup_metadata=checked_backup_metadata,
                          stored_php_selection=stored_php_selection,
                          Administrator=SimpleNamespace(objects=Mock(get=Mock(return_value=user))),
                          Websites=SimpleNamespace(objects=Mock(get=Mock(return_value=website))),
@@ -198,7 +201,8 @@ class RestoreSSLTests(unittest.TestCase):
             log = Mock()
             websites = Mock()
             websites.objects.filter.return_value.first.return_value = None
-            namespace = dict(os=fake_os, ElementTree=ElementTree, tarfile=MagicMock(),
+            namespace = dict(os=fake_os, ElementTree=ElementTree, tarfile=MagicMock(), shlex=shlex,
+                             checked_backup_metadata=checked_backup_metadata,
                              safe_extract=Mock(), logging=SimpleNamespace(CyberCPLogFileWriter=log),
                              Websites=websites, Administrator=Mock(), virtualHostUtilities=hosts,
                              backupUtilities=Mock(Server_root='/lsws'), sslUtilities=ssl,

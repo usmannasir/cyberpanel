@@ -284,16 +284,16 @@ class sslUtilities:
         """Check if domain has valid DNS records using external DNS query"""
         try:
             # Use dig command to check DNS records from authoritative servers
-            command = f"dig +short {domain} A @8.8.8.8"
-            result = subprocess.run(command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+            command = ['dig', '+short', domain, 'A', '@8.8.8.8']
+            result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
 
             # If there's any output, the domain has A records
             if result.stdout.strip():
                 return True
 
             # Also check AAAA records
-            command = f"dig +short {domain} AAAA @8.8.8.8"
-            result = subprocess.run(command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+            command = ['dig', '+short', domain, 'AAAA', '@8.8.8.8']
+            result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
 
             if result.stdout.strip():
                 return True
@@ -933,9 +933,9 @@ def issueSSLForDomain(domain, adminEmail, sslpath, aliasDomain=None, isHostname=
                     sslUtilities.logACMEFailure('production account update', account_result)
 
                 # Build domain list for renewal
-                renewal_domains = f'-d {domain}'
+                renewal_domains = '-d ' + shlex.quote(domain)
                 if not isHostname and sslUtilities.checkDNSRecords(f'www.{domain}'):
-                    renewal_domains += f' -d www.{domain}'
+                    renewal_domains += ' -d ' + shlex.quote(f'www.{domain}')
 
                 # For expired certificates, use --issue --force instead of --renew.
                 # CyberPanel issues ECC (ec-256) certificates, so both the issue and
@@ -962,11 +962,11 @@ def issueSSLForDomain(domain, adminEmail, sslpath, aliasDomain=None, isHostname=
                     # --reloadcmd also makes acme.sh's own cron do this on future renewals. #1676
                     certPath = '/etc/letsencrypt/live/' + domain
                     if not os.path.exists(certPath):
-                        subprocess.call('mkdir -p ' + certPath, shell=True)
-                    install_command = f'{acmePath} --install-cert -d {domain} --ecc' \
-                                      f' --cert-file {certPath}/cert.pem' \
-                                      f' --key-file {certPath}/privkey.pem' \
-                                      f' --fullchain-file {certPath}/fullchain.pem' \
+                        os.makedirs(certPath, exist_ok=True)
+                    install_command = f'{acmePath} --install-cert -d {shlex.quote(domain)} --ecc' \
+                                      f' --cert-file {shlex.quote(certPath + "/cert.pem")}' \
+                                      f' --key-file {shlex.quote(certPath + "/privkey.pem")}' \
+                                      f' --fullchain-file {shlex.quote(certPath + "/fullchain.pem")}' \
                                       f' --reloadcmd "{sslUtilities.lswsReloadCmd}"'
                     install_result = subprocess.run(install_command, stdout=subprocess.PIPE,
                                                     stderr=subprocess.PIPE,
@@ -1058,8 +1058,9 @@ def issueSSLForDomain(domain, adminEmail, sslpath, aliasDomain=None, isHostname=
                 os.remove(pathToStoreSSLFullChain)
 
             os.makedirs(os.path.dirname(pathToStoreSSLPrivKey), exist_ok=True)
-            command = 'openssl req -newkey rsa:2048 -new -nodes -x509 -days 3650 -subj "/C=US/ST=Denial/L=Springfield/O=Dis/CN=' + domain + '" -keyout ' + pathToStoreSSLPrivKey + ' -out ' + pathToStoreSSLFullChain
-            cmd = shlex.split(command)
+            cmd = ['openssl', 'req', '-newkey', 'rsa:2048', '-new', '-nodes', '-x509', '-days', '3650',
+                   '-subj', '/C=US/ST=Denial/L=Springfield/O=Dis/CN=' + domain,
+                   '-keyout', pathToStoreSSLPrivKey, '-out', pathToStoreSSLFullChain]
             if subprocess.call(cmd) != 0:
                 return [0, 'Public SSL issuance failed and the self-signed fallback could not be created.']
 

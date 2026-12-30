@@ -554,7 +554,8 @@ class IncJobs(multi.Thread):
 
             metaPathNew = '/home/%s/meta.xml' % (self.website)
             execPath = "nice -n 10 /usr/local/CyberCP/bin/python " + virtualHostUtilities.cyberPanel + "/plogical/restoreMeta.py"
-            execPath = execPath + " submitRestore --metaPath %s --statusFile %s" % (metaPathNew, self.statusPath)
+            execPath = execPath + " submitRestore --metaPath %s --statusFile %s --website %s" % (
+                shlex.quote(metaPathNew), shlex.quote(self.statusPath), shlex.quote(str(self.website)))
             result = ProcessUtilities.outputExecutioner(execPath)
             logging.statusWriter(self.statusPath, result, 1)
 

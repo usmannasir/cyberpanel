@@ -12,6 +12,8 @@ from managePHP.phpConfig import normalized_php_selection, php_selection_digits, 
     stored_php_selection
 from managePHP.test_php_selection import OLDER_SPELLINGS, lsphp_root
 from plogical.test_php_restart_marker import load_methods
+from plogical.fileSystemSecurity import read_text_file_under
+from plogical.siteValues import checked_backup_metadata, usable_email
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -154,14 +156,17 @@ class MetadataRestoreTests(unittest.TestCase):
         worker = mock.MagicMock()
         worker.createDomain.return_value = (1, 'None')
         namespace = {'os': os, 'ElementTree': ElementTree, 'logging': mock.MagicMock(), 'Websites': mock.MagicMock(),
-                     'virtualHostUtilities': worker, 'normalized_php_selection': normalized_php_selection, 'stored_php_selection': stored_php_selection}
+                     'virtualHostUtilities': worker, 'normalized_php_selection': normalized_php_selection, 'stored_php_selection': stored_php_selection,
+                     'ACLManager': mock.MagicMock(), 'read_text_file_under': read_text_file_under,
+                     'checked_backup_metadata': checked_backup_metadata, 'site_home': lambda website: temp}
+        namespace['Websites'].objects.get.return_value.domain = 'parent.test'
         exec(compile(ast.Module(body=[method], type_ignores=[]), 'restoreMeta', 'exec'), namespace)
         with tempfile.TemporaryDirectory(prefix='php-spelling-test-') as temp:
             meta = Path(temp) / 'meta.xml'
             meta.write_text('<metaFile><masterDomain>parent.test</masterDomain><ChildDomains><domain>'
                             '<domain>child.test</domain><path>/home/parent.test/child</path>'
                             '<phpSelection>%s</phpSelection></domain></ChildDomains></metaFile>' % php)
-            return namespace['startRestore'](str(meta), str(Path(temp) / 'status')), worker
+            return namespace['startRestore'](str(meta), str(Path(temp) / 'status'), 'parent.test'), worker
 
     def test_the_child_is_created_with_the_panels_form(self):
         for spelling, selection in OLDER_SPELLINGS.items():
@@ -183,7 +188,7 @@ class EnterpriseRecordTests(unittest.TestCase):
         process.decideServer.return_value = 'lsws'
         from plogical.vhostConfs import vhostConfs
         account = NS(pw_uid=1001, gr_gid=1001)
-        namespace = dict(
+        namespace = dict(usable_email=usable_email, 
             ProcessUtilities=process, vhostConfs=vhostConfs, logging=mock.Mock(), PHPManager=mock.Mock(),
             vhost=NS(redisConf='/redis'), os=NS(path=NS(exists=lambda path: True)),
             pwd=NS(getpwnam=lambda user: account), grp=NS(getgrnam=lambda user: account),

@@ -1,5 +1,6 @@
 """A website restore must not depend on the licence service, unless the website ran on Apache."""
 import ast
+import shlex
 from pathlib import Path
 import tempfile
 from types import ModuleType, SimpleNamespace
@@ -11,6 +12,7 @@ from xml.etree import ElementTree
 
 from managePHP.phpConfig import stored_php_selection
 from plogical.backupMetadata import backup_includes_mail_domain, backup_uses_apache
+from plogical.siteValues import checked_backup_metadata
 
 OLS_VHOST = 'docRoot $VH_ROOT/public_html\n'
 APACHE_VHOST = OLS_VHOST + 'extprocessor proxyApacheBackendSSL {\n  type proxy\n}\n'
@@ -62,7 +64,8 @@ class RestoreLicenceTests(unittest.TestCase):
             requests = ModuleType('requests')
             requests.post = post
             namespace = dict(
-                os=os, json=__import__('json'), ElementTree=ElementTree, tarfile=MagicMock(), safe_extract=Mock(),
+                os=os, shlex=shlex, checked_backup_metadata=checked_backup_metadata,
+                json=__import__('json'), ElementTree=ElementTree, tarfile=MagicMock(), safe_extract=Mock(),
                 logging=SimpleNamespace(CyberCPLogFileWriter=log), Websites=websites, Administrator=Mock(),
                 ACLManager=Mock(GetServerIP=Mock(return_value='192.0.2.1')), virtualHostUtilities=hosts,
                 backupUtilities=utilities, sslUtilities=Mock(), ProcessUtilities=process, installUtilities=Mock(),

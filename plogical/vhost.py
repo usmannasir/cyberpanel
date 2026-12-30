@@ -34,6 +34,7 @@ except:
     pass
 import pwd
 import grp
+from plogical.siteValues import usable_email
 
 ## If you want justice, you have come to the wrong place.
 
@@ -242,6 +243,7 @@ class vhost:
     def perHostVirtualConf(vhFile, administratorEmail,virtualHostUser, phpVersion, virtualHostName, openBasedir,
                           memSoftLimit=2047, memHardLimit=2047, maxConnections=10,
                           procSoftLimit=400, procHardLimit=500):
+        administratorEmail = usable_email(administratorEmail, virtualHostName)
         # General Configurations tab
         if ProcessUtilities.decideServer() == ProcessUtilities.OLS:
             try:
@@ -1159,7 +1161,7 @@ class vhost:
 
         try:
 
-            command = 'sudo -u %s mkdir %s' % (virtualHostUser, path)
+            command = 'sudo -u %s mkdir %s' % (virtualHostUser, shlex.quote(path))
             ProcessUtilities.normalExecutioner(command)
 
             if ProcessUtilities.decideDistro() == ProcessUtilities.centos or ProcessUtilities.decideDistro() == ProcessUtilities.cent8:
@@ -1167,11 +1169,11 @@ class vhost:
             else:
                 groupName = 'nogroup'
 
-            command = 'sudo -g %s -u %s chown %s:%s %s' % (groupName, virtualHostUser, virtualHostUser, groupName, path)
+            command = 'sudo -g %s -u %s chown %s:%s %s' % (groupName, virtualHostUser, virtualHostUser, groupName, shlex.quote(path))
             ProcessUtilities.normalExecutioner(command)
 
 
-            command = "sudo -u %s chmod 750 %s" % (virtualHostUser, path)
+            command = "sudo -u %s chmod 750 %s" % (virtualHostUser, shlex.quote(path))
             cmd = shlex.split(command)
             subprocess.call(cmd, stdout=FNULL, stderr=subprocess.STDOUT)
 
@@ -1208,6 +1210,7 @@ class vhost:
     def perHostDomainConf(path, masterDomain, domain, vhFile, administratorEmail, phpVersion, virtualHostUser, openBasedir,
                          memSoftLimit=2047, memHardLimit=2047, maxConnections=10,
                          procSoftLimit=400, procHardLimit=500):
+        administratorEmail = usable_email(administratorEmail, masterDomain)
         if ProcessUtilities.decideServer() == ProcessUtilities.OLS:
             try:
                 php = PHPManager.getPHPString(phpVersion)

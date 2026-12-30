@@ -6,6 +6,7 @@ from loginSystem.models import Administrator
 from plogical.virtualHostUtilities import virtualHostUtilities
 from django.http import HttpResponse
 import json
+import shlex
 from datetime import datetime, timezone
 from plogical.acl import ACLManager
 from plogical.premiumEntitlements import premium_entitlement_required
@@ -108,7 +109,7 @@ def v2IssueSSL(request):
                 ## ssl issue
 
                 execPath = "/usr/local/CyberCP/bin/python " + virtualHostUtilities.cyberPanel + "/plogical/virtualHostUtilities.py"
-                execPath = execPath + " issueSSLv2 --virtualHostName " + virtualHost + " --administratorEmail " + adminEmail + " --path " + path + " --force 1"
+                execPath = execPath + " issueSSLv2 --virtualHostName " + shlex.quote(virtualHost) + " --administratorEmail " + shlex.quote(adminEmail) + " --path " + shlex.quote(path) + " --force 1"
                 output = ProcessUtilities.outputExecutioner(execPath)
 
                 if output.find("1,") > -1:
@@ -205,7 +206,7 @@ def issueSSL(request):
                 ## ssl issue
 
                 execPath = "/usr/local/CyberCP/bin/python " + virtualHostUtilities.cyberPanel + "/plogical/virtualHostUtilities.py"
-                execPath = execPath + " issueSSL --virtualHostName " + virtualHost + " --administratorEmail " + adminEmail + " --path " + path + " --force 1"
+                execPath = execPath + " issueSSL --virtualHostName " + shlex.quote(virtualHost) + " --administratorEmail " + shlex.quote(adminEmail) + " --path " + shlex.quote(path) + " --force 1"
                 output = ProcessUtilities.outputExecutioner(execPath)
 
                 from plogical.sslOutcome import parse_output
@@ -271,7 +272,7 @@ def obtainHostNameSSL(request):
                 ## ssl issue
 
                 execPath = "/usr/local/CyberCP/bin/python " + virtualHostUtilities.cyberPanel + "/plogical/virtualHostUtilities.py"
-                execPath = execPath + " issueSSLForHostName --virtualHostName " + virtualHost + " --path " + path
+                execPath = execPath + " issueSSLForHostName --virtualHostName " + shlex.quote(virtualHost) + " --path " + shlex.quote(path)
                 output = ProcessUtilities.outputExecutioner(execPath)
 
                 if output.find("1,None") > -1:
@@ -340,7 +341,7 @@ def obtainMailServerSSL(request):
                 ## ssl issue
 
                 execPath = "/usr/local/CyberCP/bin/python " + virtualHostUtilities.cyberPanel + "/plogical/virtualHostUtilities.py"
-                execPath = execPath + " issueSSLForMailServer --virtualHostName " + virtualHost + " --path " + path
+                execPath = execPath + " issueSSLForMailServer --virtualHostName " + shlex.quote(virtualHost) + " --path " + shlex.quote(path)
                 output = ProcessUtilities.outputExecutioner(execPath)
 
                 if output.find("1,None") > -1:

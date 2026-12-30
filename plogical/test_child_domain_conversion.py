@@ -13,6 +13,7 @@ from unittest.mock import Mock, patch
 
 from managePHP.phpConfig import php_selection_digits
 from plogical.commandShape import command_as_account, leaves_its_account
+from plogical.siteValues import in_the_folder, is_site_email
 
 
 def load_method(relative_path, class_name, method_name, namespace):
@@ -86,6 +87,7 @@ class ChildDeletionTests(unittest.TestCase):
         children.objects.count.return_value = 1
         hosts.objects.count.return_value = 1
         children.objects.get.return_value.path = '/home/parent/child files'
+        children.objects.get.return_value.master.domain = 'parent'
         vhost.deleteCoreConf.return_value = 1
         process.outputExecutioner.return_value = (0, 'Permission denied')
         delete = load_method('plogical/virtualHostUtilities.py', 'virtualHostUtilities',
@@ -97,7 +99,7 @@ class ChildDeletionTests(unittest.TestCase):
         self.assertIn('Permission denied', result[1])
         children.objects.get.return_value.delete.assert_not_called()
         process.outputExecutioner.assert_called_once_with(
-            "rm -rf -- '/home/parent/child files'", retRequired=True)
+            in_the_folder('/home/parent/child files', 'parent', 'rm -rf -- "$entry"', missing=0), retRequired=True)
 
 
 class ChildConversionTests(unittest.TestCase):
@@ -105,8 +107,12 @@ class ChildConversionTests(unittest.TestCase):
         self.scratch = tempfile.TemporaryDirectory()
         self.addCleanup(self.scratch.cleanup)
         self.root = Path(self.scratch.name)
-        self.source = self.root / 'child content'
-        self.source.mkdir()
+        homes = patch('plogical.siteValues.HOME', self.scratch.name)
+        homes.start()
+        self.addCleanup(homes.stop)
+        self.home = self.root / 'parent.example.test'
+        self.source = self.home / 'child content'
+        self.source.mkdir(parents=True)
         (self.source / 'customer.txt').write_text('original website data')
         self.target_home = self.root / 'target'
         self.target_home.mkdir()
@@ -176,11 +182,22 @@ class ChildConversionTests(unittest.TestCase):
         self.files.fixPermissions.assert_not_called()
 
     def test_symlink_document_root_refuses_before_deletion(self):
-        link = self.root / 'linked child'
+        link = self.home / 'linked child'
         link.symlink_to(self.source, target_is_directory=True)
         for suffix in ('', '/'):
             self.child.path = str(link) + suffix
             self.assertIn('symbolic-link document root', self.run_conversion())
+        self.manager.submitDomainDeletion.assert_not_called()
+        self.assert_original_preserved()
+
+    def test_a_root_outside_the_home_of_its_website_refuses_before_deletion(self):
+        elsewhere = self.root / 'other.example.test' / 'child'
+        elsewhere.mkdir(parents=True)
+        (self.home / 'sub').symlink_to(elsewhere.parent)
+        for path in (elsewhere, self.home / 'sub' / 'child', self.home / '..' / 'other.example.test' / 'child'):
+            self.child.path = str(path)
+            self.assertIn('[404]', self.run_conversion())
+            self.assertTrue(elsewhere.is_dir())
         self.manager.submitDomainDeletion.assert_not_called()
         self.assert_original_preserved()
 
@@ -236,7 +253,7 @@ class ChildConversionTests(unittest.TestCase):
         self.assert_original_preserved()
 
     def test_shared_root_rejected_before_deletion(self):
-        self.child.path = '/home/parent.example.test/public_html'
+        self.child.path = str(self.home / 'public_html')
         self.assertIn('shared or overlaps', self.run_conversion())
         self.manager.submitDomainDeletion.assert_not_called()
         self.assert_original_preserved()
@@ -322,7 +339,7 @@ class ChildConversionTests(unittest.TestCase):
 
     def test_move_failure_restores_generated_root_and_reports_error(self):
         # The command's source disappears after the preflight check.
-        self.child.path = str(self.root / 'missing source')
+        self.child.path = str(self.home / 'missing source')
         self.assertIn('Could not move', self.run_conversion())
         self.assertEqual('generated index', (self.target / 'index.html').read_text())
         self.assert_original_preserved()
@@ -361,7 +378,7 @@ class ConversionPreflightTests(unittest.TestCase):
             PHPManager=SimpleNamespace(getPHPString=lambda version: '83'),
             normalize_apache_backend=lambda value: int(value or 0),
             apache_backend_entitlement_error=lambda data: None,
-            php_selection_digits=php_selection_digits,
+            php_selection_digits=php_selection_digits, is_site_email=is_site_email,
             HttpResponse=lambda content: SimpleNamespace(content=content.encode())))
 
     def run_preflight(self):

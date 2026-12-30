@@ -9,6 +9,7 @@ import shlex
 from types import SimpleNamespace
 import unittest
 from unittest import mock
+from plogical import siteValues
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGES = (
@@ -53,6 +54,7 @@ def load_wordpress_manager():
         'JsonResponse': lambda data: Response(json.dumps(data)),
         'redirect': lambda target: Response(status=302, location=target),
         'randint': lambda lower, upper: lower, 're': re, 'shlex': shlex, 'hashlib': hashlib,
+        'child_folder': siteValues.child_folder, 'is_site_email': siteValues.is_site_email,
     }
     premium = ast.parse((ROOT / 'plogical/premiumEntitlements.py').read_text())
     premium.body = [node for node in premium.body if isinstance(node, ast.FunctionDef)]

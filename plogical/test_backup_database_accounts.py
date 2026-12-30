@@ -16,6 +16,8 @@ from plogical.test_backup_restore_ssl import load_method
 from plogical import test_backup_temp_metadata as lifetime
 from plogical.test_database_restore_accounts import Cursor, Rows, applied, panel
 from managePHP.phpConfig import stored_php_selection
+from plogical.fileSystemSecurity import read_text_file_under
+from plogical.siteValues import checked_backup_metadata
 
 HERE = Path(__file__).resolve().parent
 HASH = '*94BDCEBE19083CE2A1F959FD02F964C7AF4CFC29'
@@ -151,6 +153,7 @@ class RestoreChoiceTests(unittest.TestCase):
         self.databases = mock.Mock()
         self.databases.createDatabaseAndRegister.return_value = (1, 'None')
         namespace = dict(os=os, ElementTree=ElementTree, generate_pass=lambda length: 'starting-password',
+                         checked_backup_metadata=checked_backup_metadata,
                          stored_php_selection=stored_php_selection,
                          Administrator=SimpleNamespace(objects=mock.Mock(get=mock.Mock(return_value=user))),
                          Websites=SimpleNamespace(objects=mock.Mock(get=mock.Mock(return_value=website))),
@@ -197,6 +200,8 @@ class RestoreChoiceTests(unittest.TestCase):
         self.databases.restoreDatabaseUser.return_value = 1
         method.__globals__.update(
             os=os, ElementTree=ElementTree, logging=mock.MagicMock(), Websites=mock.MagicMock(),
+            ACLManager=mock.MagicMock(), read_text_file_under=read_text_file_under,
+            checked_backup_metadata=checked_backup_metadata,
             virtualHostUtilities=mock.MagicMock(), mailUtilities=mock.MagicMock(), databaseAccounts=accounts,
             ProcessUtilities=SimpleNamespace(debugPath='/nonexistent-debug'),
             mysqlUtilities=SimpleNamespace(mysqlUtilities=self.databases))
@@ -204,9 +209,12 @@ class RestoreChoiceTests(unittest.TestCase):
             path = os.path.join(scratch, 'meta.xml')
             with open(path, 'w') as stream:
                 stream.write(metadata(users))
+            site = ElementTree.parse(path).findtext('masterDomain')
+            method.__globals__['Websites'].objects.get.return_value.domain = site
+            method.__globals__['site_home'] = lambda website: scratch
             with server(), mock.patch.object(accounts, 'named_like_panel_user',
                                              side_effect=lambda name: name == 'owner'):
-                return method(path, os.path.join(scratch, 'status'))
+                return method(path, os.path.join(scratch, 'status'), site)
 
     def test_metadata_restore_registers_the_database_with_its_own_user(self):
         self.assertEqual(1, self.restore_meta(EARLIER))

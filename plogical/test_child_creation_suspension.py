@@ -83,7 +83,7 @@ class ChildCreationSuspensionTests(unittest.TestCase):
 
         with patch.object(websiteSuspension, 'suspension_lock', locked), \
                 patch.object(self.worker, '_createDomain', side_effect=lambda *args: events.append('create') or (1, 'None')):
-            result = self.worker.createDomain('example.test', self.domain, 'PHP 8.3', '/tmp/site', 0, 0, 0, 'owner', 0)
+            result = self.worker.createDomain('example.test', self.domain, 'PHP 8.3', '/home/example.test/site', 0, 0, 0, 'owner', 0)
         self.assertEqual(result, (1, 'None'))
         self.assertEqual(events, [('lock', str(self.root)), 'create', ('unlock', str(self.root))])
 

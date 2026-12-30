@@ -534,7 +534,12 @@ class ApplicationInstaller(multi.Thread):
             if os.path.islink(path.rstrip('/')):
                 raise ValueError('A symbolic-link document root cannot be converted safely. Use a separate real directory.')
             source = os.path.realpath(path)
-            master_root = os.path.realpath('/home/%s/public_html' % childDomain.master.domain)
+            from plogical.siteValues import child_folder, in_the_folder, site_home
+            master_home = site_home(childDomain.master.domain)
+            child_folder(path, childDomain.master.domain)
+            if not source.startswith(os.path.realpath(master_home) + '/'):
+                raise ValueError('This document root is not inside the home of its website and cannot be converted.')
+            master_root = os.path.realpath(master_home + '/public_html')
             # deleteDomain removes /home/<child>. Shared or overlapping roots
             # cannot be safely converted by moving a single document root.
             if (source == master_root or master_root.startswith(source.rstrip('/') + '/')
@@ -596,16 +601,17 @@ class ApplicationInstaller(multi.Thread):
             # Keep the newly generated root until the original content has
             # moved successfully, and restore it if the move fails.
             command = (
+                '[ -d "$entry" ] && [ ! -L "$entry" ] || exit 1; '
                 'backup=$(mktemp -d %s) && '
                 'mv -- %s "$backup/public_html" && '
-                'if mv -- %s %s; then rm -rf -- "$backup" || true; '
+                'if mv -- "$entry" %s; then rm -rf -- "$backup" || true; '
                 'else mv -- "$backup/public_html" %s; rmdir -- "$backup"; exit 1; fi'
             ) % (shlex.quote(destination_home + '/.conversion-XXXXXX'),
-                 shlex.quote(destination), shlex.quote(path), shlex.quote(destination),
+                 shlex.quote(destination), shlex.quote(destination),
                  shlex.quote(destination))
             # The panel worker uses the privileged executor, which prefixes
             # commands with sudo. Pass one executable, not a shell assignment.
-            command = '/bin/sh -c %s' % shlex.quote(command)
+            command = in_the_folder(path, childDomain.master.domain, command)
             moved, output = ProcessUtilities.outputExecutioner(command, retRequired=True)
             if not moved:
                 raise ValueError('Could not move the original website files: %s' % output)

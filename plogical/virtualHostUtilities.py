@@ -673,7 +673,9 @@ class virtualHostUtilities:
         # Checked before the block below: its error handler removes the
         # configuration of the named website, which may be an existing one.
         from managePHP.phpConfig import php_selection_digits
+        from plogical.siteValues import site_name
         try:
+            site_name(virtualHostName)
             php_selection_digits(phpVersion)
         except ValueError as error:
             logging.CyberCPLogFileWriter.statusWriter(tempStatusPath, str(error) + ' [404]')
@@ -1368,6 +1370,9 @@ class virtualHostUtilities:
     @staticmethod
     def createAlias(masterDomain, aliasDomain, ssl, sslPath, administratorEmail, owner=None):
         try:
+            from plogical.siteValues import site_name
+            site_name(masterDomain)
+            site_name(aliasDomain)
 
             admin = Administrator.objects.get(userName=owner)
             DNS.dnsTemplate(aliasDomain, admin)
@@ -1672,10 +1677,12 @@ class virtualHostUtilities:
         # suspension can miss a child that is not in the database yet.
         from plogical.websiteSuspension import suspension_lock, validate_domain
         from plogical.childDomainState import normalize_child_state
+        from plogical.siteValues import child_folder
         from managePHP.phpConfig import php_selection_digits
         try:
             validate_domain(masterDomain)
             validate_domain(virtualHostName)
+            child_folder(path, masterDomain)
             php_selection_digits(phpVersion)
             if independentState is not None:
                 independentState = normalize_child_state(independentState)
@@ -1926,7 +1933,8 @@ class virtualHostUtilities:
             delWebsite = ChildDomains.objects.get(domain=virtualHostName)
 
             if DeleteDocRoot:
-                command = 'rm -rf -- %s' % shlex.quote(delWebsite.path)
+                from plogical.siteValues import in_the_folder
+                command = in_the_folder(delWebsite.path, delWebsite.master.domain, 'rm -rf -- "$entry"', missing=0)
                 removed, output = ProcessUtilities.outputExecutioner(command, retRequired=True)
                 if not removed:
                     raise ValueError('Could not remove the child domain files: %s' % output)

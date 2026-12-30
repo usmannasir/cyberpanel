@@ -460,7 +460,7 @@ class DeleteDomainKeepTests(unittest.TestCase):
         node = method(ROOT / 'plogical/virtualHostUtilities.py', 'virtualHostUtilities', 'deleteDomain')
         node.decorator_list = []
         ssl = mock.Mock()
-        child = NS(path='/home/live.example/stage.live.example', delete=mock.Mock())
+        child = NS(path='/home/live.example/stage.live.example', delete=mock.Mock(), master=NS(domain='live.example'))
         namespace = {'Websites': NS(objects=NS(count=lambda: 1)), 'ChildDomains': NS(objects=NS(count=lambda: 1,
                                                                                             get=lambda domain: child)),
                      'vhost': NS(deleteCoreConf=lambda name, count: 1), 'shlex': shlex,
