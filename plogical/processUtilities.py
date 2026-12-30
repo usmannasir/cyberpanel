@@ -1,5 +1,5 @@
 from plogical.CyberCPLogFileWriter import CyberCPLogFileWriter as logging
-from plogical.commandShape import runs_one_command
+from plogical.commandShape import command_as_account, leaves_its_account
 from plogical import commandStatus
 import subprocess
 import shlex
@@ -120,18 +120,14 @@ class ProcessUtilities(multi.Thread):
                     res = subprocess.call(list(command), stdout=f, stderr=f)
                 elif shell == False:
                     res = subprocess.call(shlex.split(command), stdout=f, stderr=f)
+                elif leaves_its_account(command):
+                    logging.writeToFile(
+                        'Refused a command for another account that would run more than one command. [normalExecutioner]')
+                    return 0
                 else:
                     res = subprocess.call(command, shell=shell, stdout=f, stderr=f)
             else:
-                if command.find('export') > -1:
-                    pass
-                elif command.find('sudo') == -1:
-                    command = 'sudo -u %s %s' % (User, command)
-
-                if shell == False:
-                    res = subprocess.call(shlex.split(command), stdout=f, stderr=f)
-                else:
-                    res = subprocess.call(command, shell=shell, stdout=f, stderr=f)
+                res = subprocess.call(command_as_account(command, User, shell), stdout=f, stderr=f)
 
             if os.path.exists(ProcessUtilities.debugPath):
                 logging.writeToFile(f"{command} [Exit Code: {res}]")
@@ -315,7 +311,7 @@ class ProcessUtilities(multi.Thread):
             if user == None:
                 # A command for a website's account must stay one command:
                 # anything after it would run with this helper's privilege.
-                if command.lstrip().startswith('sudo -u ') and not runs_one_command(command):
+                if leaves_its_account(command):
                     sock.close()
                     logging.writeToFile(
                         'Refused a command for another account that would run more than one command. [sendCommand]')
@@ -566,16 +562,20 @@ class ProcessUtilities(multi.Thread):
                 if os.path.exists(ProcessUtilities.debugPath):
                     logging.writeToFile(command)
 
-                if user!=None:
-                    if not command.startswith('sudo'):
-                        command = f'sudo -u {user} {command}'
                 # Ensure UTF-8 environment for proper character handling
                 env = os.environ.copy()
                 env['LC_ALL'] = 'C.UTF-8'
                 env['LANG'] = 'C.UTF-8'
                 env['PYTHONIOENCODING'] = 'utf-8'
                 
-                if shell == None or shell == True:
+                if user != None:
+                    p = subprocess.Popen(command_as_account(command, user, shell == None or shell == True), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, encoding='utf-8', errors='replace')
+                elif shell == None or shell == True:
+                    if leaves_its_account(command):
+                        logging.writeToFile(
+                            'Refused a command for another account that would run more than one command. [outputExecutioner]')
+                        refused = 'Command refused: it would run more than one command.'
+                        return (0, refused) if retRequired else refused
                     p = subprocess.Popen(command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, encoding='utf-8', errors='replace')
                 else:
                     p = subprocess.Popen(shlex.split(command),  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, encoding='utf-8', errors='replace')
@@ -647,7 +647,10 @@ class ProcessUtilities(multi.Thread):
                 command = " ".join(self.extraArgs['command'])
 
             if getpass.getuser() == 'root':
-                subprocess.call(command, shell=True)
+                if self.extraArgs['user'] == None:
+                    subprocess.call(command, shell=True)
+                else:
+                    subprocess.call(command_as_account(command, self.extraArgs['user'], True))
             else:
                 ProcessUtilities.sendCommand(command, self.extraArgs['user'])
 

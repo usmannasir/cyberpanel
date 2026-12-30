@@ -6665,7 +6665,7 @@ StrictHostKeyChecking no
 
             ## Check if remote exists
 
-            command = 'git -C %s add -A' % (self.folder)
+            command = 'git -C %s add -A' % (shlex.quote(self.folder))
             ProcessUtilities.outputExecutioner(command, self.externalApp)
 
             command = 'git -C %s commit -m %s' % (

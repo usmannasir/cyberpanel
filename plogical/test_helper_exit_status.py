@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import unittest
 
 from plogical import commandStatus
-from plogical.commandShape import runs_one_command
+from plogical.commandShape import command_as_account, leaves_its_account
 from plogical.test_child_domain_conversion import load_method
 
 TOKEN = 'T' * 32
@@ -58,7 +58,8 @@ class Runner(object):
                                          setupUDSConnection=lambda: [Socket(), 'None'])
         namespace = dict(ProcessUtilities=self.utilities, os=os, time=time, subprocess=subprocess, shlex=shlex,
                          logging=SimpleNamespace(writeToFile=self.logged.append),
-                         commandStatus=commandStatus, runs_one_command=runs_one_command,
+                         commandStatus=commandStatus, command_as_account=command_as_account,
+                         leaves_its_account=leaves_its_account,
                          getpass=SimpleNamespace(getuser=lambda: 'cyberpanel'))
         for name in ('sendCommand', 'checkedExecutioner', 'normalExecutioner'):
             setattr(self.utilities, name, load_method('plogical/processUtilities.py', 'ProcessUtilities',
@@ -145,6 +146,7 @@ class AcceptedStatusTests(unittest.TestCase):
         runner = Runner(reply)
         namespace = dict(ProcessUtilities=runner.utilities, os=os, subprocess=subprocess, shlex=shlex,
                          codecs=__import__('codecs'), logging=SimpleNamespace(writeToFile=runner.logged.append),
+                         command_as_account=command_as_account, leaves_its_account=leaves_its_account,
                          getpass=SimpleNamespace(getuser=lambda: user))
         return load_method('plogical/processUtilities.py', 'ProcessUtilities', 'outputExecutioner', namespace), runner
 
