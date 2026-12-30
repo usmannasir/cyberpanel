@@ -253,6 +253,14 @@ def wordpress_cli_command(php_binary, path, *arguments):
     return ' '.join(shlex.quote(str(word)) for word in words)
 
 
+def site_wordpress_command(domain, *arguments):
+    """A WP-CLI command for the WordPress in a website's public_html, with its plugins and themes loaded.
+
+    They are the website's own code, so run it only as the website's user.
+    """
+    return ' '.join(shlex.quote(word) for word in ('wp',) + arguments + ('--path=/home/%s/public_html' % domain,))
+
+
 def wordpress_table_prefix_command(php_binary, path, prefix):
     """The WP-CLI command that sets the table prefix in a site's wp-config.php."""
     if not isinstance(prefix, str) or WORDPRESS_TABLE_PREFIX.fullmatch(prefix) is None:
