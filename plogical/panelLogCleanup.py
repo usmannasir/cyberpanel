@@ -1,4 +1,4 @@
-"""Blank out in the panel's logs what earlier releases wrote there about a WordPress installation.
+"""Blank out in the panel's logs what earlier releases wrote there about a WordPress installation or a sign-in.
 
 Those lines hold every argument of the installation, the new WordPress
 administrator's password among them. The installer no longer writes them;
@@ -11,6 +11,9 @@ PANEL_LOGS = ('/home/cyberpanel/error-logs.txt', '/home/cyberpanel/stderr.log')
 ARGUMENT_LINES = (
     b'installWordPress started with extraArgs: ',
     b'DeployWordPress started with args: ',
+    # The sign-in page of releases before 2.4.6.
+    b'Raw password: ',
+    b'Raw request body: ',
 )
 
 

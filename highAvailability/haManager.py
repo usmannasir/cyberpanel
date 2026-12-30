@@ -16,6 +16,16 @@ from plogical.firewallUtilities import FirewallUtilities
 from firewall.models import FirewallRules
 
 
+def docker_command(line):
+    """The words of one docker command: nothing else is run for a cluster."""
+    words = shlex.split(line)
+    if words[:1] == ['sudo']:
+        words = words[1:]
+    if words[:1] != ['docker']:
+        raise ValueError('Only docker commands are run for a cluster.')
+    return words
+
+
 class HAManager(multi.Thread):
 
     def __init__(self, request = None, data = None, function = None):
@@ -55,7 +65,7 @@ class HAManager(multi.Thread):
 
             for command in commands:
                 try:
-                    result = subprocess.call(command, shell=True)
+                    result = subprocess.call(docker_command(command))
                     if result != 0:
                         logging.writeToFile(command +  ' Failed.')
                 except BaseException:
@@ -135,7 +145,8 @@ class HAManager(multi.Thread):
 
             token = self.data['token']
             ipAddress = self.data['ipAddress']
-            command = 'sudo docker swarm join --token ' + token + ' ' + ipAddress + ':2377'
+            command = 'sudo docker swarm join --token %s %s' % (
+                shlex.quote(str(token)), shlex.quote(str(ipAddress) + ':2377'))
 
             if ProcessUtilities.executioner(command) == 0:
                 return proc.ajax(0, 'Failed to join as worker.')
@@ -160,7 +171,7 @@ class HAManager(multi.Thread):
 
             for command in commands:
                 try:
-                    result = subprocess.call(command, shell=True)
+                    result = subprocess.call(docker_command(command))
                     if result != 0:
                         logging.writeToFile(command +  ' Failed.')
                 except BaseException as msg:

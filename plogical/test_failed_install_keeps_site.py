@@ -321,6 +321,16 @@ class LogTests(InstallerCase):
         self.assertEqual((before.st_ino, before.st_mode), (log.stat().st_ino, log.stat().st_mode))
         self.assertEqual(0, remove_logged_arguments((str(log), str(other))))
 
+    def test_an_upgrade_blanks_what_an_old_sign_in_page_wrote(self):
+        log = Path(self.base, 'log')
+        log.write_bytes(b"Login attempt - Username: ann\nRaw password: 'made-up-Secret-1'\n"
+                        b"Raw request body: b'{\"password\": \"made-up-Secret-1\"'\nPassword check result: True\n")
+        size = log.stat().st_size
+        self.assertEqual(2, remove_logged_arguments((str(log),)))
+        self.assertNotIn(b'Secret', log.read_bytes())
+        self.assertIn(b'Password check result: True\n', log.read_bytes())
+        self.assertEqual(size, log.stat().st_size)
+
     def test_a_link_is_not_followed_and_the_other_log_is_still_cleaned(self):
         target, log, link = Path(self.base, 'target'), Path(self.base, 'log'), Path(self.base, 'link')
         line = b'DeployWordPress started with args: made-up-Secret-1\n'

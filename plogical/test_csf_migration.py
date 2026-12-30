@@ -369,7 +369,7 @@ class CSFUpgradeRequestTests(unittest.TestCase):
         ajax = next(n for n in node.body
                     if isinstance(n, ast.FunctionDef) and n.name == 'ajaxPre')
         process = Mock()
-        namespace = {'ProcessUtilities': process, 'json': json,
+        namespace = {'shlex': shlex, 'ProcessUtilities': process, 'json': json,
                      'HttpResponse': lambda data: data}
         exec(compile(ast.Module(body=[method, ajax], type_ignores=[]),
                      'cloudAPI/cloudManager.py', 'exec'), namespace)
