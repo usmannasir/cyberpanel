@@ -1,5 +1,6 @@
 import unittest
 import json
+from unittest import mock
 
 from django.http import HttpResponse
 from django.test import RequestFactory
@@ -131,3 +132,77 @@ class SecurityMiddlewareTests(unittest.TestCase):
             with self.subTest(path=path, fields=fields):
                 self.assertNotEqual(self.firewall_request(path,fields).content,
                                     b'firewall-view-reached')
+
+
+class BodyTests(unittest.TestCase):
+    """How much a request may bring, and what is read of it."""
+
+    def answer(self, path, length, session=None):
+        request = RequestFactory().post(path, data=b'', content_type='application/json')
+        request.session = {} if session is None else session
+        request.META['CONTENT_LENGTH'] = str(length)
+
+        def read(*unused):
+            raise AssertionError('the body was read')
+        request._stream = type('Stream', (), {'read': read, 'readline': read})()
+        return secMiddleware(lambda unused: HttpResponse('view'))(request)
+
+    def test_a_request_without_sign_in_is_refused_unread(self):
+        for length in (1, 2 ** 31):
+            response = self.answer('/websites/submitWebsiteCreation', length)
+            self.assertIn(b'need session', response.content)
+
+    def test_too_much_for_an_address_that_needs_no_sign_in_is_refused_unread(self):
+        for path, limit in (
+                ('/', secMiddleware.SMALL_BODY), ('/verifyLogin', secMiddleware.SMALL_BODY),
+                ('/webmail/api/login', secMiddleware.SMALL_BODY), ('/backup/localInitiate', secMiddleware.SMALL_BODY),
+                ('/api/verifyConn', secMiddleware.LARGE_BODY), ('/cloudAPI/', secMiddleware.LARGE_BODY),
+                ('/websites/site.example/webhook', secMiddleware.LARGE_BODY)):
+            self.assertEqual(413, self.answer(path, limit + 1).status_code, path)
+            self.assertEqual(413, self.answer(path, limit + 1, {'userID': 1}).status_code, path)
+
+    def test_a_length_that_is_no_number_counts_as_none(self):
+        self.assertEqual(302, self.answer('/base/', 'many').status_code)
+
+
+class NestedValueTests(unittest.TestCase):
+    """A value is checked wherever it is in the request."""
+
+    def reached(self, path, data):
+        request = RequestFactory().post(path, data=json.dumps(data), content_type='application/json')
+        request.session = {'userID': 1}
+        with mock.patch('CyberCP.secMiddleware.logging.writeToFile') as log:
+            response = secMiddleware(lambda unused: HttpResponse('view'))(request)
+        self.logged = ' '.join(str(call[0][0]) for call in log.call_args_list)
+        return response.content == b'view'
+
+    def test_values_and_names_inside_lists_and_objects(self):
+        for bad in ('a;b', 'a|b', 'a$b', 'a`b', 'a\nb'):
+            for value in ({'x': bad}, {bad: 'x'}, [{'x': bad}], [['x', [bad]]], {'x': {'y': ['z', bad]}}):
+                for path in ('/websites/saveSomething', '/cloudAPI/', '/docker/saveContainerSettings'):
+                    self.assertFalse(self.reached(path, {'value': value, 'secret': 'my password'}), (path, value))
+                    self.assertIn("'value'", self.logged)
+                    self.assertNotIn('my password', self.logged)
+
+    def test_ordinary_lists_and_objects_pass(self):
+        for value in ({'x': 'plain text', 'y': 5, 'z': None}, [{'x': True}, 'text'], [], {}, 7, None, False):
+            self.assertTrue(self.reached('/websites/saveSomething', {'value': value}), value)
+
+    def test_the_settings_of_a_container_are_free_text(self):
+        data = {'name': 'shop', 'envList': {'0': {'name': 'URL', 'value': 'http://a.example/?b=1&c=$HOME;'}},
+                'volList': {'0': {'src': '/srv/data', 'dest': '/data'}}}
+        self.assertTrue(self.reached('/docker/submitContainerCreation', data))
+        self.assertFalse(self.reached('/websites/submitContainerCreation', data))
+
+    def test_a_word_in_an_address_does_not_make_it_an_api_address(self):
+        data = {'value': 'a(b)'}
+        self.assertTrue(self.reached('/docker/saveContainerSettings', data))
+        for path in ('/websites/docker.example/save', '/websites/my-cloudAPI/save', '/email/verifyLogin'):
+            self.assertFalse(self.reached(path, data), path)
+
+    def test_an_address_with_dot_segments_is_refused(self):
+        for path in ('/websites/../api/x', '/api/./x', '/x/..'):
+            request = RequestFactory().post('/', data='{}', content_type='application/json')
+            request.session = {'userID': 1}
+            request.path = request.path_info = path
+            self.assertEqual(400, secMiddleware(lambda unused: HttpResponse('view'))(request).status_code)

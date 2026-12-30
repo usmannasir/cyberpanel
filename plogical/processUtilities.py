@@ -1,5 +1,5 @@
 from plogical.CyberCPLogFileWriter import CyberCPLogFileWriter as logging
-from plogical.commandShape import command_as_account, leaves_its_account
+from plogical.commandShape import command_as_account, runs_too_much
 from plogical import commandStatus
 import subprocess
 import shlex
@@ -120,9 +120,9 @@ class ProcessUtilities(multi.Thread):
                     res = subprocess.call(list(command), stdout=f, stderr=f)
                 elif shell == False:
                     res = subprocess.call(shlex.split(command), stdout=f, stderr=f)
-                elif leaves_its_account(command):
+                elif runs_too_much(command):
                     logging.writeToFile(
-                        'Refused a command for another account that would run more than one command. [normalExecutioner]')
+                        'Refused a command line that would run more than one command. [normalExecutioner]')
                     return 0
                 else:
                     res = subprocess.call(command, shell=shell, stdout=f, stderr=f)
@@ -309,12 +309,13 @@ class ProcessUtilities(multi.Thread):
                 del os.environ['TOKEN']
 
             if user == None:
-                # A command for a website's account must stay one command:
-                # anything after it would run with this helper's privilege.
-                if leaves_its_account(command):
+                # A command for a website's account, or one that starts a program
+                # of the panel, must stay one command: anything after it would
+                # run with this helper's privilege.
+                if runs_too_much(command):
                     sock.close()
                     logging.writeToFile(
-                        'Refused a command for another account that would run more than one command. [sendCommand]')
+                        'Refused a command line that would run more than one command. [sendCommand]')
                     refused = 'Command refused: it would run more than one command.'
                     return (None, refused) if status else refused + chr(1)
 
@@ -571,9 +572,9 @@ class ProcessUtilities(multi.Thread):
                 if user != None:
                     p = subprocess.Popen(command_as_account(command, user, shell == None or shell == True), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, encoding='utf-8', errors='replace')
                 elif shell == None or shell == True:
-                    if leaves_its_account(command):
+                    if runs_too_much(command):
                         logging.writeToFile(
-                            'Refused a command for another account that would run more than one command. [outputExecutioner]')
+                            'Refused a command line that would run more than one command. [outputExecutioner]')
                         refused = 'Command refused: it would run more than one command.'
                         return (0, refused) if retRequired else refused
                     p = subprocess.Popen(command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, encoding='utf-8', errors='replace')
@@ -648,6 +649,9 @@ class ProcessUtilities(multi.Thread):
 
             if getpass.getuser() == 'root':
                 if self.extraArgs['user'] == None:
+                    if runs_too_much(command):
+                        logging.writeToFile('Refused a command line that would run more than one command. [customPoen]')
+                        return 0
                     subprocess.call(command, shell=True)
                 else:
                     subprocess.call(command_as_account(command, self.extraArgs['user'], True))

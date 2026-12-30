@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 import warnings
 
-from plogical.commandShape import runs_one_command
+from plogical.commandShape import runs_one_command, runs_too_much
 
 ROOT = Path(__file__).resolve().parents[1]
 WP = 'sudo -u examp1234 /usr/local/lsws/lsphp83/bin/php -d error_reporting=0 /usr/bin/wp '
@@ -49,6 +49,41 @@ class OneCommandTests(unittest.TestCase):
     def test_text_that_is_not_a_command_line_is_refused(self):
         for command in (None, b'sudo -u a id', ['sudo', '-u', 'a', 'id']):
             self.assertFalse(runs_one_command(command))
+
+
+class OwnProgramTests(unittest.TestCase):
+    """A line that starts a program of the panel is one command, whatever a request put behind it."""
+    PROGRAMS = ('/usr/local/CyberCP/bin/python /usr/local/CyberCP/plogical/virtualHostUtilities.py deleteVirtualHostConfigurations',
+                'sudo /usr/local/CyberPanel/bin/python /usr/local/CyberCP/plogical/acl.py run')
+
+    def test_ordinary_lines_pass(self):
+        for program in self.PROGRAMS:
+            for rest in ('', ' --virtualHostName a.example', " --content 'two\nlines; and | signs'", ' --path /home/a/b 2>/dev/null',
+                         ' --name ' + shlex.quote("it's $(x) `y` & z")):
+                self.assertFalse(runs_too_much(program + rest), rest)
+
+    def test_a_second_command_is_refused(self):
+        for program in self.PROGRAMS:
+            for rest in ('a.example; x', 'a.example & x', 'a.example | x', 'a.example > /x', 'a.example\nx', '$(x)', '`x`', '"$(x)"', "it's"):
+                self.assertTrue(runs_too_much(program + ' --virtualHostName ' + rest), rest)
+
+    def test_other_lines_are_left_as_they_are(self):
+        for line in ('cat /a | grep b > /c', 'export PATH=/usr/bin && /usr/local/CyberCP/bin/python x', 'ls; id', ['a', ';'], None):
+            self.assertFalse(runs_too_much(line), line)
+
+    def test_no_program_of_the_panel_is_started_with_a_joined_command_on_purpose(self):
+        joined = []
+        for path in ROOT.rglob('*.py'):
+            if path.name.startswith('test') or '/static/' in str(path):
+                continue
+            with warnings.catch_warnings():
+                warnings.simplefilter('ignore')
+                tree = ast.parse(path.read_text(encoding='utf-8', errors='replace'))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str) and runs_too_much(
+                        node.value.replace("'", '').replace('"', '')):
+                    joined.append((path.name, node.lineno))
+        self.assertEqual([], joined)
 
 
 class HelperTests(unittest.TestCase):
