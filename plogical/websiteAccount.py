@@ -47,8 +47,13 @@ def renamed_in_configuration(text, old, new):
 def restored_name(stored, domain, taken, debian=None):
     """The account name of a website that is created from a backup.
 
-    It keeps the name it had. A name this server's tool refuses (one with a
-    capital letter on the Debian family) would leave the website without
-    its account, so such a website gets a name as a new website does.
+    It keeps the name it had when that name is free on this server. A
+    backup file can say anything: a name that is in use here, by the system
+    or by another website, would hand that account to the website. A name
+    this server's tool refuses (one with a capital letter on the Debian
+    family) would leave the website without its account. In both cases the
+    website gets a name as a new website does.
     """
-    return stored if acceptable(stored, debian) else new_name(domain, taken)
+    if acceptable(stored, debian) and not taken(stored):
+        return stored
+    return new_name(domain, taken)
