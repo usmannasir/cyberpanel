@@ -31,6 +31,8 @@ from managePHP.phpConfig import normalized_php_selection
 from loginSystem.models import ACL
 from plogical.CyberCPLogFileWriter import CyberCPLogFileWriter as logging
 from plogical.securityUtils import (
+    is_safe_file_name,
+    is_safe_hostname,
     EMAIL_REPORT_DIRECTORY,
     api_token_matches,
     api_two_factor_matches,
@@ -1011,7 +1013,7 @@ class CloudManager:
             request.session['userID'] = self.admin.pk
 
             execPath = "/usr/local/CyberCP/bin/python /usr/local/CyberCP/plogical/IncScheduler.py forceRunAWSBackup --planName %s" % (
-                self.data['planName'])
+                shlex.quote(str(self.data['planName'])))
             ProcessUtilities.popenExecutioner(execPath)
 
             return self.ajaxPre(1, None)
@@ -1740,9 +1742,9 @@ class CloudManager:
 
             execPath = "/usr/local/CyberCP/bin/python " + virtualHostUtilities.cyberPanel + "/plogical/backupUtilities.py"
             execPath = execPath + " CloudBackup --backupDomain %s --data %s --emails %s --databases %s --tempStoragePath %s " \
-                                  "--path %s --port %s --ip %s --destinationDomain %s" % (
+                                  "--path %s --port %s --ip %s --destinationDomain %s" % tuple(shlex.quote(str(value)) for value in (
                            self.data['domain'], data, emails, databases, tempStatusPath, BackupPath, port, ip,
-                           destinationDomain)
+                           destinationDomain))
             ProcessUtilities.popenExecutioner(execPath)
 
             final_dic = {'status': 1, 'tempStatusPath': tempStatusPath, 'path': '%s.tar.gz' % (BackupPath)}
@@ -1834,9 +1836,11 @@ class CloudManager:
 
             backupDomain = self.data['domainName']
             backupFile = self.data['backupFile']
+            if not is_safe_hostname(backupDomain) or not is_safe_file_name(backupFile):
+                return self.ajaxPre(0, 'This is not a backup of a website.')
             backupsPathComplete = '/home/cyberpanel/backups/%s/%s' % (backupDomain, backupFile)
 
-            command = 'rm -f %s' % (backupsPathComplete)
+            command = 'rm -f %s' % (shlex.quote(backupsPathComplete))
             ProcessUtilities.executioner(command)
 
             final_json = json.dumps({'status': 1, 'fetchStatus': 1, 'error_message': "None"})
@@ -1861,8 +1865,8 @@ class CloudManager:
                 sourceDomain = 'None'
 
             execPath = "/usr/local/CyberCP/bin/python " + virtualHostUtilities.cyberPanel + "/plogical/backupUtilities.py"
-            execPath = execPath + " SubmitCloudBackupRestore --backupDomain %s --backupFile %s --sourceDomain %s --tempStoragePath %s" % (
-                self.data['domain'], self.data['backupFile'], sourceDomain, tempStatusPath)
+            execPath = execPath + " SubmitCloudBackupRestore --backupDomain %s --backupFile %s --sourceDomain %s --tempStoragePath %s" % tuple(shlex.quote(str(value)) for value in (
+                self.data['domain'], self.data['backupFile'], sourceDomain, tempStatusPath))
             ProcessUtilities.popenExecutioner(execPath)
 
             final_dic = {'status': 1, 'tempStatusPath': tempStatusPath}
@@ -2004,17 +2008,17 @@ class CloudManager:
             writeToFile.close()
 
             execPath = "/usr/local/CyberCP/bin/python " + virtualHostUtilities.cyberPanel + "/plogical/applicationInstaller.py"
-            execPath = execPath + " DeployWordPress --tempStatusPath %s --appsSet '%s' --domain '%s' --email '%s' --password '%s' " \
-                                  "--pluginUpdates '%s' --themeUpdates '%s' --title '%s' --updates '%s' --userName '%s' " \
-                                  "--version '%s' --createSite %s" % (
+            execPath = execPath + " DeployWordPress --tempStatusPath %s --appsSet %s --domain %s --email %s --password %s " \
+                                  "--pluginUpdates %s --themeUpdates %s --title %s --updates %s --userName %s " \
+                                  "--version %s --createSite %s" % tuple(shlex.quote(str(value)) for value in (
                            tempStatusPath, self.data['appsSet'], self.data['domain'], self.data['email'],
                            self.data['passwordByPass'],
                            self.data['pluginUpdates'], self.data['themeUpdates'], self.data['title'],
                            self.data['updates'],
-                           self.data['userName'], self.data['version'], str(self.data['createSite']))
+                           self.data['userName'], self.data['version'], self.data['createSite']))
 
             try:
-                execPath = '%s --path %s' % (execPath, self.data['path'])
+                execPath = '%s --path %s' % (execPath, shlex.quote(str(self.data['path'])))
             except:
                 pass
 
@@ -2766,7 +2770,7 @@ class CloudManager:
                 ftp = '0'
 
             execPath = "/usr/local/CyberCP/bin/python /usr/local/CyberCP/plogical/CyberPanelUpgrade.py --branch %s --mail %s --dns %s --ftp %s" % (
-                self.data['CyberPanelBranch'], mail, dns, ftp)
+                shlex.quote(str(self.data['CyberPanelBranch'])), mail, dns, ftp)
 
             ProcessUtilities.executioner(execPath)
             final_json = json.dumps({'status': 1})
@@ -2783,7 +2787,7 @@ class CloudManager:
             type = self.data['type']
 
             execPath = "/usr/local/CyberCP/bin/python /usr/local/CyberCP/plogical/ClusterManager.py --function %s --type %s" % (
-                'DetachCluster', type)
+                'DetachCluster', shlex.quote(str(type)))
             ProcessUtilities.executioner(execPath)
 
             final_json = json.dumps({'status': 1})
@@ -2803,7 +2807,7 @@ class CloudManager:
             writeToFile.close()
 
             execPath = "/usr/local/CyberCP/bin/python /usr/local/CyberCP/plogical/ClusterManager.py --function SetupCluster --type %s" % (
-            self.data['type'])
+                shlex.quote(str(self.data['type'])))
             ProcessUtilities.executioner(execPath)
 
             final_json = json.dumps({'status': 1})
@@ -3049,7 +3053,7 @@ class CloudManager:
             type = self.data['type']
 
             execPath = "/usr/local/CyberCP/bin/python /usr/local/CyberCP/plogical/ClusterManager.py --function %s --type %s" % (
-                'DebugCluster', type)
+                'DebugCluster', shlex.quote(str(type)))
             ProcessUtilities.executioner(execPath)
 
             final_json = json.dumps({'status': 1})

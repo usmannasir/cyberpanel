@@ -787,9 +787,11 @@ def killProcess(request):
                 return ACLManager.loadErrorJson('status', 0)
 
             data = json.loads(request.body)
-            pid = data['pid']
+            pid = int(data['pid'])
+            if pid < 2:
+                raise ValueError('This is not the number of a process.')
 
-            ProcessUtilities.executioner('sudo kill ' + pid)
+            ProcessUtilities.executioner('sudo kill %d' % pid)
 
             proc = httpProc(request, None)
             return proc.ajax(1, None)

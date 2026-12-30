@@ -1028,7 +1028,7 @@ class FileManager:
                     if self.notInside(self.data['basePath'] + item, homePath):
                         return self.ajaxPre(0, 'Not allowed to move in this path, please choose location inside home!')
 
-                    command = '%s%s ' % (command, self.returnPathEnclosed(item))
+                    command = '%s%s ' % (command, self.returnPathEnclosed('./' + item if str(item).startswith('-') else item))
 
                 finalCommand = 'cd %s && %s' % (self.returnPathEnclosed(self.data['basePath']), command)
 
@@ -1052,7 +1052,7 @@ class FileManager:
 
                     if self.notInside(self.data['basePath'] + item, homePath):
                         return self.ajaxPre(0, 'Not allowed to move in this path, please choose location inside home!')
-                    command = '%s%s ' % (command, self.returnPathEnclosed(item))
+                    command = '%s%s ' % (command, self.returnPathEnclosed('./' + item if str(item).startswith('-') else item))
 
                 finalCommand = 'cd %s && %s' % (self.returnPathEnclosed(self.data['basePath']), command)
 

@@ -2171,7 +2171,7 @@ class BackupManager:
 
 
                     # Define the URL of the endpoint
-                    url = 'http://platform.cyberpersons.com/Billing/CreateSFTPAccount'  # Replace with your actual endpoint URL
+                    url = 'https://platform.cyberpersons.com/Billing/CreateSFTPAccount'  # Replace with your actual endpoint URL
 
                     # Define the payload to send in the POST request
                     payload = {
@@ -2541,7 +2541,9 @@ class BackupManager:
                 return HttpResponse(json.dumps(data_ret))
 
             # Execute command to list backup files
-            command = f"ls -d cpbackups/{folder}/* 2>/dev/null || echo 'NO_FILES_FOUND'"
+            if not isinstance(folder, str) or '..' in folder:
+                return HttpResponse(json.dumps({'status': 0, 'error_message': 'This is not a folder of your backups.'}))
+            command = f"ls -d cpbackups/{shlex.quote(folder)}/* 2>/dev/null || echo 'NO_FILES_FOUND'"
 
             try:
                 stdin, stdout, stderr = ssh.exec_command(command)
@@ -2808,7 +2810,7 @@ class BackupManager:
             import requests
             import json
 
-            url = 'http://platform.cyberpersons.com/Billing/ReconfigureSubscription'
+            url = 'https://platform.cyberpersons.com/Billing/ReconfigureSubscription'
             
             payload = {
                 'subscription_id': subscription_id,

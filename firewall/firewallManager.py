@@ -1337,7 +1337,8 @@ class FirewallManager:
 
             execPath = "/usr/local/CyberCP/bin/python " + virtualHostUtilities.cyberPanel + "/plogical/modSec.py"
 
-            execPath = execPath + " " + functionName + ' --packName ' + packName + ' --fileName "%s"' % (fileName)
+            execPath = execPath + " " + functionName + ' --packName %s --fileName %s' % (
+                shlex.quote(str(packName)), shlex.quote(str(fileName)))
 
             output = ProcessUtilities.outputExecutioner(execPath)
 

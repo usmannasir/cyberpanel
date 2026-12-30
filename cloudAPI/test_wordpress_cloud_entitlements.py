@@ -178,7 +178,7 @@ class CloudWordPressEntitlementTests(unittest.TestCase):
         self.output_file.assert_called_once_with(result['tempStatusPath'], 'w')
         command = self.services['ProcessUtilities'].popenExecutioner.call_args.args[0]
         self.assertIn('applicationInstaller.py DeployWordPress', command)
-        self.assertIn("--domain 'owned.example'", command)
+        self.assertIn('--domain owned.example ', command)
 
     def test_paid_details_and_settings_keep_original_cli_path(self):
         self.acl.CheckForPremFeature.return_value = 1
