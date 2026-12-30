@@ -621,9 +621,15 @@ class BackupManager:
             if ACLManager.checkOwnership(backupCancellationDomain, admin, currentACL) != 1:
                 return ACLManager.loadErrorJson('abortStatus', 0)
 
+            ### Only a backup the panel started for this website can be cancelled.
+            if not Backups.objects.filter(fileName=fileName, website__domain=backupCancellationDomain).exists():
+                return HttpResponse(json.dumps(
+                    {'abortStatus': 0, 'error_message': "This website has no such backup.", "status": 0}))
+
             execPath = "/usr/local/CyberCP/bin/python " + virtualHostUtilities.cyberPanel + "/plogical/backupUtilities.py"
-            execPath = execPath + " cancelBackupCreation --backupCancellationDomain " + backupCancellationDomain + " --fileName " + fileName
-            subprocess.call(shlex.split(execPath))
+            execPath = execPath + " cancelBackupCreation --backupCancellationDomain " + shlex.quote(
+                backupCancellationDomain) + " --fileName " + shlex.quote(fileName)
+            ProcessUtilities.outputExecutioner(execPath)
 
             try:
                 ### Scope the row deletion to the owned domain so a matching fileName
@@ -654,9 +660,10 @@ class BackupManager:
             else:
                 return ACLManager.loadErrorJson()
 
+            # The folder belongs to the website, so its own account removes the file.
             path = "/home/" + domainName + "/backup/" + backup.fileName + ".tar.gz"
-            command = 'sudo rm -f ' + path
-            ProcessUtilities.executioner(command)
+            command = 'rm -f ' + shlex.quote(path)
+            ProcessUtilities.executioner(command, backup.website.externalApp)
 
             backup.delete()
 

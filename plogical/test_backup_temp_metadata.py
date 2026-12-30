@@ -118,9 +118,11 @@ class BackupTemporaryMetadataTests(unittest.TestCase):
         self.assertFalse(os.path.exists(self.paths[0]))
 
     def test_success_cleans_file_and_preserves_ownership_handoff(self):
-        self.run_submission()
+        self.run_submission(output='1,None')
         commands = [call.args[0] for call in self.process.executioner.call_args_list]
-        self.assertIn('chown fixture:fixture ' + self.paths[0], commands)
+        # The website's account may read the file, not change it.
+        self.assertIn('chown cyberpanel:fixture %s && chmod 640 %s' % (self.paths[0], self.paths[0]), commands)
+        self.assertFalse(any(command.startswith('chown fixture:') for command in commands))
         self.assertIn('chown cyberpanel:cyberpanel ' + self.paths[0], commands)
         self.assertTrue(any(' BackupRoot ' in command for command in commands))
 
@@ -131,6 +133,24 @@ class BackupTemporaryMetadataTests(unittest.TestCase):
     def test_subprocess_error_return_cleans_file(self):
         self.run_submission(output='injected failure [5009]')
         self.assertFalse(any(' BackupRoot ' in call.args[0] for call in self.process.executioner.call_args_list))
+
+    def test_a_first_half_that_did_not_get_to_its_end_stops_the_backup(self):
+        # Stopped by "Cancel backup", for example: it printed no error, but not its last line either.
+        self.run_submission(output='')
+        self.assertFalse(any(' BackupRoot ' in call.args[0] for call in self.process.executioner.call_args_list))
+
+    def test_the_root_step_is_told_the_website_and_no_file_of_it(self):
+        self.run_submission(output='1,None')
+        command = next(call.args[0] for call in self.process.executioner.call_args_list if ' BackupRoot ' in call.args[0])
+        self.assertIn(' --backupDomain fixture.invalid ', command)
+        self.assertNotIn('--metaPath', command)
+
+    def test_the_working_folder_belongs_to_root_until_it_is_complete(self):
+        self.run_submission(output='1,None')
+        first = next(call.args[0] for call in self.process.executioner.call_args_list
+                     if call.args[0].startswith('mkdir -p /home/backup/'))
+        self.assertIn(' && chmod 700 /home/backup/', first)
+        self.assertNotIn('chown', first)
 
     def run_incremental(self, move_fails=False):
         source = ast.parse(Path(__file__).parent.parent.joinpath('IncBackups/IncBackupsControl.py').read_text())

@@ -11,12 +11,12 @@ import tempfile
 from types import ModuleType, SimpleNamespace
 import unittest
 from unittest.mock import patch
-from xml.etree import ElementTree
 from plogical.backupIntegrity import backup_command_error
+from plogical.websiteSuspension import validate_stored_domain
 
 
 class BackupCommandOutcomeTests(unittest.TestCase):
-    def run_backup(self, failure=None, user='fixture', error=None, diagnostic='controlled command failure'):
+    def run_backup(self, failure=None, error=None, diagnostic='controlled command failure', named=None, children=()):
         scratch = tempfile.TemporaryDirectory(prefix='backup-command-outcome-')
         self.addCleanup(scratch.cleanup)
         root = Path(scratch.name)
@@ -25,10 +25,14 @@ class BackupCommandOutcomeTests(unittest.TestCase):
             path.mkdir()
         domain = root.name + '.invalid'
         meta = staging / 'meta.xml'
-        meta.write_text('<metaFile><masterDomain>' + domain + '</masterDomain><ChildDomains/></metaFile>')
+        meta.write_text('<metaFile><masterDomain>%s</masterDomain><ChildDomains><domain><domain>%s</domain></domain>'
+                        '</ChildDomains></metaFile>' % (named or domain, named or domain))
+        for name in (domain, 'child.' + domain, 'other.invalid'):
+            (root / 'lsws/conf/vhosts' / name).mkdir(parents=True)
+            (root / 'lsws/conf/vhosts' / name / 'vhost.conf').write_text('configuration of %s\n' % name)
         (storage / 'vhost.conf').write_text('Owned fixture\n')
         archive = backup / 'fixture.tar.gz'
-        commands, saved = [], []
+        commands, saved, owners = [], [], []
 
         class Logger:
             @staticmethod
@@ -67,6 +71,7 @@ class BackupCommandOutcomeTests(unittest.TestCase):
         class Processes:
             @staticmethod
             def executioner(command, owner=None, shell=False):
+                owners.append((command, owner))
                 # Preserve the root wrapper's historical behavior so a regression
                 # cannot accidentally rely on its unconditional success value.
                 perform(command, shell)
@@ -75,15 +80,21 @@ class BackupCommandOutcomeTests(unittest.TestCase):
             @staticmethod
             def outputExecutioner(command, owner=None, shell=None, dir=None, retRequired=None):
                 self.assertTrue(retRequired)
+                owners.append((command, owner))
                 return perform(command, shell)
 
         row = SimpleNamespace(status=0, size=None, save=lambda: saved.append(True))
         source = Path(__file__).with_name('backupUtilities.py').read_text()
         tree = ast.parse(source)
         cls = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == 'backupUtilities')
-        method = next(node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == 'BackupRoot')
-        wrapper = ast.ClassDef(name='backupUtilities', bases=[], keywords=[], body=[method], decorator_list=[])
-        namespace = {'backup_command_error': backup_command_error, 'os': os, 'shlex': shlex, 'copy': shutil.copy, 'ElementTree': ElementTree,
+        methods = [node for node in cls.body if isinstance(node, ast.FunctionDef)
+                   and node.name in ('BackupRoot', 'writeSiteStatus')]
+        wrapper = ast.ClassDef(name='backupUtilities', bases=[], keywords=[], body=methods, decorator_list=[])
+        website = SimpleNamespace(domain=domain, externalApp='fixture', childdomains_set=SimpleNamespace(
+            all=lambda: [SimpleNamespace(domain=name + '.' + domain) for name in children]))
+        namespace = {'backup_command_error': backup_command_error, 'os': os, 'shlex': shlex, 'copy': shutil.copy,
+                     'validate_stored_domain': validate_stored_domain,
+                     'Websites': SimpleNamespace(objects=SimpleNamespace(get=lambda **kwargs: {domain: website}[kwargs['domain']])),
                      'logging': SimpleNamespace(CyberCPLogFileWriter=Logger), 'ProcessUtilities': Processes,
                      'Backups': SimpleNamespace(objects=SimpleNamespace(filter=lambda **kwargs: [row]))}
         exec(compile(ast.fix_missing_locations(ast.Module(body=[wrapper], type_ignores=[])),
@@ -93,10 +104,11 @@ class BackupCommandOutcomeTests(unittest.TestCase):
         apache = ModuleType('ApachController.ApacheVhosts')
         apache.ApacheVhost = SimpleNamespace(configBasePath=str(root / 'apache') + '/')
         with patch.dict(sys.modules, {'ApachController.ApacheVhosts': apache}):
-            actual.BackupRoot(str(staging), 'fixture', str(backup), str(meta), user, str(storage))
-        return SimpleNamespace(root=root, archive=archive, saved=saved, commands=commands,
+            actual.BackupRoot(str(staging), 'fixture', str(backup), domain, str(storage))
+        return SimpleNamespace(root=root, archive=archive, saved=saved, commands=commands, owners=owners,
+                               storage=storage, staging=staging, backup=backup, domain=domain,
                                status=(backup / 'status').read_text(),
-                               pid_exists=Path(str(backup) + 'BackupRoot').exists())
+                               pid_exists=(Path(str(backup) + 'BackupRoot').exists() or (backup / 'BackupRoot').exists()))
 
     def assert_failure(self, result):
         self.assertIn('[5009]', result.status)
@@ -123,8 +135,28 @@ class BackupCommandOutcomeTests(unittest.TestCase):
         self.assert_failure(result)
         self.assertNotIn('tar', result.commands)
 
-    def test_root_status_writer_receives_archive_failure(self):
-        self.assert_failure(self.run_backup(failure='tar', user=None))
+    def test_everything_in_the_website_folder_is_done_by_its_own_account(self):
+        for failure in (None, 'tar', 'mv'):
+            with self.subTest(failure=failure):
+                result = self.run_backup(failure=failure)
+                inside = [(command, owner) for command, owner in result.owners
+                          if str(result.backup) in command or str(result.staging) in command]
+                self.assertTrue(inside)
+                for command, owner in inside:
+                    self.assertEqual('fixture', owner, command)
+
+    def packed(self, result):
+        with tarfile.open(result.archive, 'r:gz') as archive:
+            return {os.path.normpath(member.name): archive.extractfile(member).read().decode()
+                    for member in archive if member.isfile()}
+
+    def test_the_panel_records_decide_what_is_packed_not_a_file_in_the_folder(self):
+        result = self.run_backup(named='other.invalid', children=('child',))
+        self.assertEqual('Completed', result.status.strip())
+        packed = self.packed(result)
+        self.assertEqual('configuration of %s\n' % result.domain, packed['vhost.conf'])
+        self.assertEqual('configuration of child.%s\n' % result.domain, packed['child.%s.vhost.conf' % result.domain])
+        self.assertFalse([name for name, text in packed.items() if name != 'meta.xml' and 'other.invalid' in name + text])
 
     def test_command_success_requires_nonempty_archive(self):
         for failure in ('missing', 'empty'):
