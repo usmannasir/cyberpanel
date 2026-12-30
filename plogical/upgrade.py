@@ -2796,6 +2796,16 @@ $cfg['Servers'][$i]['LogoutURL'] = 'phpmyadminsignin.php?logout';
             except:
                 pass
 
+            # Wrong passwords and codes of the last minutes (loginSystem/signInLimits.py).
+            try:
+                cursor.execute(
+                    'CREATE TABLE `loginSystem_signinattempt` (`id` integer AUTO_INCREMENT NOT NULL PRIMARY KEY, '
+                    '`counted_for` varchar(64) NOT NULL, `moment` bigint NOT NULL, '
+                    'KEY `loginSystem_signinattempt_counted_for` (`counted_for`), '
+                    'KEY `loginSystem_signinattempt_moment` (`moment`))')
+            except:
+                pass
+
             # AI Scanner Tables
             try:
                 cursor.execute('''

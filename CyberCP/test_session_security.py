@@ -134,6 +134,7 @@ class SessionIPTests(SimpleTestCase):
         self.assertEqual(0, json.loads(response.content)['loginStatus'])
         self.assertNotIn('userID', session)
 
+    @mock.patch('plogical.hashPassword.check_password', new=lambda stored, given: True)
     @mock.patch('CyberCP.secMiddleware.Administrator.objects.get')
     def test_stale_session_cannot_reuse_two_factor_flag(self, get_admin):
         get_admin.return_value = SimpleNamespace(pk=7, password='hash', state='ACTIVE',

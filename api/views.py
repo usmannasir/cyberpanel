@@ -9,6 +9,7 @@ from django.http import HttpResponse
 from loginSystem.models import Administrator
 from plogical.virtualHostUtilities import virtualHostUtilities
 from plogical import hashPassword
+from loginSystem.signInLimits import TooManyAttempts, password_is_right
 from packages.models import Package
 from baseTemplate.views import renderBase
 from random import randint
@@ -73,20 +74,20 @@ def get_api_admin(request, data, username_key='adminUser', password_key='adminPa
     try:
         admin = Administrator.objects.get(userName=admin_user)
     except Administrator.DoesNotExist:
-        return None, api_error('status', 'Could not authorize access to API.', 401)
-
-    if not admin.api or getattr(admin, 'state', 'ACTIVE') != 'ACTIVE':
-        return None, api_error('status', 'Could not authorize access to API.', 401)
+        admin = None
 
     authorization = request.META.get('HTTP_AUTHORIZATION')
     credential_matches = bool(
-        allow_token and authorization and api_token_matches(authorization, admin.token)
+        allow_token and authorization and admin is not None and api_token_matches(authorization, admin.token)
     )
     admin_pass = data.get(password_key)
     if not credential_matches and admin_pass:
-        credential_matches = hashPassword.check_password(admin.password, admin_pass)
+        try:
+            credential_matches = password_is_right(request, admin, admin_user, admin_pass)
+        except TooManyAttempts as error:
+            return None, api_error('status', str(error), 429)
 
-    if not credential_matches:
+    if not credential_matches or not admin.api or getattr(admin, 'state', 'ACTIVE') != 'ACTIVE':
         return None, api_error('status', 'Could not authorize access to API.', 401)
 
     if not api_two_factor_matches(admin, request, data):
@@ -178,16 +179,15 @@ def verifyConn(request):
             try:
                 admin = Administrator.objects.get(userName=adminUser)
             except Administrator.DoesNotExist:
-                data_ret = {"verifyConn": 0, 'error_message': "Administrator not found."}
-                json_data = json.dumps(data_ret)
-                return HttpResponse(json_data, status=404)
+                admin = None
 
-            if not admin.api or admin.state != 'ACTIVE':
-                data_ret = {"verifyConn": 0, 'error_message': "Could not authorize access to API."}
-                json_data = json.dumps(data_ret)
-                return HttpResponse(json_data, status=401)
+            try:
+                password_right = password_is_right(request, admin, adminUser, adminPass)
+            except TooManyAttempts as error:
+                return api_error('verifyConn', str(error), 429)
 
-            if hashPassword.check_password(admin.password, adminPass) and api_two_factor_matches(admin, request, data):
+            if (password_right and admin.api and admin.state == 'ACTIVE'
+                    and api_two_factor_matches(admin, request, data)):
                 ensure_api_token(admin)
                 data_ret = {"verifyConn": 1, "apiToken": admin.token}
                 json_data = json.dumps(data_ret)
@@ -451,14 +451,18 @@ def loginAPI(request):
         username = request.POST['username']
         password = request.POST['password']
 
-        admin = Administrator.objects.get(userName=username)
+        try:
+            admin = Administrator.objects.get(userName=username)
+        except Administrator.DoesNotExist:
+            admin = None
 
-        if not admin.api or admin.state != 'ACTIVE':
-            data_ret = {"userID": 0, 'error_message': "Could not authorize access to API."}
-            json_data = json.dumps(data_ret)
-            return HttpResponse(json_data, status=401)
+        try:
+            password_right = password_is_right(request, admin, username, password)
+        except TooManyAttempts as error:
+            return HttpResponse(str(error), status=429)
 
-        if hashPassword.check_password(admin.password, password) and api_two_factor_matches(admin, request, request.POST):
+        if (password_right and admin.api and admin.state == 'ACTIVE'
+                and api_two_factor_matches(admin, request, request.POST)):
             ip_address = session_ip_key(get_client_ip(request))
             if ip_address is None:
                 return HttpResponse('Invalid client address.', status=400)
