@@ -26,6 +26,8 @@ class UpgradeRuntimeRequirementsTests(unittest.TestCase):
         self.trace.write_text('')
         self.log = self.root / 'upgrade.log'
         self.count = self.root / 'pip-count'
+        self.worker_source = self.root / 'panel_worker_source.py'
+        self.worker_source.write_text('')
         self.environment = dict(os.environ, PATH=str(self.commands)+':/usr/bin:/bin',
                                 PYTHONHOME='/wrong-runtime', PYTHONPATH='/wrong-packages',
                                 AUDIT_TRACE=str(self.trace), AUDIT_COUNT=str(self.count),
@@ -36,6 +38,10 @@ class UpgradeRuntimeRequirementsTests(unittest.TestCase):
 command_args=$(printf '%s' "$*" | tr '\\n' ' ')
 printf '%s|%s|%s|%s\n' "$0" "$command_args" "${PYTHONHOME-unset}" "${PYTHONPATH-unset}" >> "$AUDIT_TRACE"
 case "$*" in
+  *'panel_worker_source.py '*)
+    if [ "${FAKE_PREPARE_EXIT:-0}" != 0 ]; then exit "$FAKE_PREPARE_EXIT"; fi
+    for directory; do :; done
+    mkdir "$directory/wsgi-lsapi-2.1"; printf 'fixture\\n' > "$directory/wsgi-lsapi-2.1/configure.py"; exit ;;
   *'sys.version_info[0] != 3'*) exit "${FAKE_INTERPRETER_EXIT:-0}" ;;
   *'sys.version_info[0] * 1000'*) printf '%s\n' "${FAKE_PYTHON_VERSION:-3012}"; exit "${FAKE_PYTHON_VERSION_EXIT:-0}" ;;
   *'panelRuntime.py remove-duplicates'*) exit "${FAKE_DEDUPE_EXIT:-0}" ;;
@@ -78,6 +84,7 @@ if [ "${FAKE_TAR_EXIT:-0}" != 0 ]; then exit "$FAKE_TAR_EXIT"; fi
 mkdir wsgi-lsapi-2.1
 printf 'fixture\n' > wsgi-lsapi-2.1/configure.py
 ''')
+        self.executable(self.commands/'sha256sum', '#!/bin/sh\ncat >/dev/null\nexit "${FAKE_CHECKSUM_EXIT:-0}"\n')
         self.executable(self.commands/'make', '''#!/bin/sh
 if [ "${FAKE_MAKE_EXIT:-0}" != 0 ]; then exit "$FAKE_MAKE_EXIT"; fi
 if [ "${FAKE_EMPTY_BINARY:-0}" = 1 ]; then : > lswsgi;
@@ -96,6 +103,7 @@ chmod 755 lswsgi
         end = SOURCE.index('\n}\n', start)+3
         result = SOURCE[start:end].replace('/var/log/cyberpanel_upgrade_debug.log', str(self.log))
         result = result.replace('/tmp/cyberpanel-lswsgi.XXXXXX', str(self.root/'build.XXXXXX'))
+        result = result.replace('/usr/local/CyberCP/install/panel_worker_source.py', str(self.worker_source))
         return result
 
     def run_shell(self, code, **environment):
@@ -407,10 +415,13 @@ exit 0
         destination=self.root/'lswsgi'
         destination.write_bytes(b'existing binary')
         destination.chmod(0o755)
-        for scenario in ({'FAKE_DOWNLOAD_EXIT':8},{'FAKE_TAR_EXIT':9},
-                         {'FAKE_CONFIGURE_EXIT':10},{'FAKE_MAKE_EXIT':11},
-                         {'FAKE_EMPTY_BINARY':1}):
-            with self.subTest(scenario=scenario):
+        build=({'FAKE_CONFIGURE_EXIT':10},{'FAKE_MAKE_EXIT':11},{'FAKE_EMPTY_BINARY':1})
+        shipped=[(True,scenario) for scenario in ({'FAKE_PREPARE_EXIT':8},)+build]
+        older=[(False,scenario) for scenario in ({'FAKE_DOWNLOAD_EXIT':8},{'FAKE_CHECKSUM_EXIT':1},{'FAKE_TAR_EXIT':9})+build]
+        for present,scenario in shipped+older:
+            with self.subTest(present=present,scenario=scenario):
+                if not present and self.worker_source.exists():
+                    self.worker_source.unlink()
                 result=self.run_shell('Build_Panel_LSWSGI %s %s' %
                     (shlex.quote(str(self.runtime)),shlex.quote(str(destination))),**scenario)
                 self.assertNotEqual(0,result.returncode)
@@ -427,6 +438,16 @@ exit 0
         self.assertTrue(destination.read_bytes().startswith(b'#!/bin/sh'))
         self.assertTrue(os.access(str(destination),os.X_OK))
         self.assertEqual([],list(self.root.glob('build.*')))
+        self.assertNotIn('wget ',self.trace.read_text())
+
+    def test_a_release_without_the_worker_source_still_builds_from_the_download(self):
+        self.worker_source.unlink()
+        destination=self.root/'lswsgi'
+        result=self.run_shell('Build_Panel_LSWSGI %s %s' %
+                             (shlex.quote(str(self.runtime)),shlex.quote(str(destination))))
+        self.assertEqual(0,result.returncode,result.stderr)
+        self.assertTrue(destination.read_bytes().startswith(b'#!/bin/sh'))
+        self.assertIn('wget -q -O wsgi-lsapi-2.1.tgz https://www.litespeedtech.com/',self.trace.read_text())
 
     def test_rebuild_restores_complete_runtime_after_each_failed_stage(self):
         main = self.function('Main_Upgrade')

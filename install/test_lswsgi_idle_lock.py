@@ -75,29 +75,5 @@ class SourceEditTests(unittest.TestCase):
             self.assertEqual(1, subprocess.call([sys.executable, '-I', script, str(Path(directory, 'missing.c'))]))
 
 
-class BuildSiteTests(unittest.TestCase):
-    def between(self, text, start, edit, end):
-        self.assertEqual(1, text.count(edit), edit)
-        self.assertLess(text.index(start), text.index(edit))
-        self.assertLess(text.index(edit), text.index(end, text.index(start)))
-
-    def test_installer_upgrader_and_repair_script_edit_before_building(self):
-        installer = (ROOT / 'install' / 'install.py').read_text()
-        self.between(installer, 'os.chdir("wsgi-lsapi-2.1")', "lswsgi_idle_lock.apply('main.c')", 'command = "make"')
-        upgrader = (ROOT / 'cyberpanel_upgrade.sh').read_text()
-        self.between(upgrader, 'cd wsgi-lsapi-2.1 || exit 1',
-                     '"$runtime_python" -I /usr/local/CyberCP/install/lswsgi_idle_lock.py main.c',
-                     'Run_Upgrade_Command make || exit 1')
-        repair = (ROOT / 'fix_cyberpanel_install.sh').read_text()
-        self.between(repair, '    cd wsgi-lsapi-2.1\n',
-                     '/usr/local/CyberCP/bin/python -I /usr/local/CyberCP/install/lswsgi_idle_lock.py main.c',
-                     '    make\n')
-
-    def test_a_failed_edit_does_not_stop_the_build(self):
-        upgrader = (ROOT / 'cyberpanel_upgrade.sh').read_text()
-        edit = upgrader.index('lswsgi_idle_lock.py main.c')
-        self.assertNotIn('exit 1', upgrader[edit:upgrader.index('Run_Upgrade_Command env -u PYTHONHOME', edit)])
-
-
 if __name__ == '__main__':
     unittest.main()

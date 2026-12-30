@@ -1320,13 +1320,19 @@ Build_Panel_LSWSGI() {
   build_directory=$(mktemp -d /tmp/cyberpanel-lswsgi.XXXXXX) || return 1
   (
     cd "$build_directory" || exit 1
-    Run_Upgrade_Command wget -q -O wsgi-lsapi-2.1.tgz https://www.litespeedtech.com/packages/lsapi/wsgi-lsapi-2.1.tgz || exit 1
-    Run_Upgrade_Command tar xf wsgi-lsapi-2.1.tgz || exit 1
-    cd wsgi-lsapi-2.1 || exit 1
-    # Let panel background jobs run between requests (install/lswsgi_idle_lock.py).
-    # A source that is not as expected is built as before.
-    if ! env -u PYTHONHOME -u PYTHONPATH "$runtime_python" -I /usr/local/CyberCP/install/lswsgi_idle_lock.py main.c; then
-      echo 'WARNING: lswsgi is built without the idle lock change.' | tee -a /var/log/cyberpanel_upgrade_debug.log
+    # The release brings the source, checks it and makes its changes to it.
+    # Releases before that (this script can install them) download it here.
+    if [[ -f /usr/local/CyberCP/install/panel_worker_source.py ]]; then
+      Run_Upgrade_Command env -u PYTHONHOME -u PYTHONPATH "$runtime_python" -I \
+        /usr/local/CyberCP/install/panel_worker_source.py "$build_directory" || exit 1
+      cd wsgi-lsapi-2.1 || exit 1
+    else
+      Run_Upgrade_Command wget -q -O wsgi-lsapi-2.1.tgz https://www.litespeedtech.com/packages/lsapi/wsgi-lsapi-2.1.tgz || exit 1
+      echo "7ae498cea2989e56be0c298fd9ed9edeed6a2afbc4cdadb04f28c252da2f0cb9  wsgi-lsapi-2.1.tgz" | sha256sum -c --quiet - || exit 1
+      Run_Upgrade_Command tar xf wsgi-lsapi-2.1.tgz || exit 1
+      cd wsgi-lsapi-2.1 || exit 1
+      env -u PYTHONHOME -u PYTHONPATH "$runtime_python" -I /usr/local/CyberCP/install/lswsgi_idle_lock.py main.c \
+        || echo 'WARNING: lswsgi is built without the idle lock change.' | tee -a /var/log/cyberpanel_upgrade_debug.log
     fi
     Run_Upgrade_Command env -u PYTHONHOME -u PYTHONPATH "$runtime_python" ./configure.py || exit 1
     Run_Upgrade_Command make || exit 1
