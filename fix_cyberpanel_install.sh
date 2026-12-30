@@ -135,21 +135,19 @@ fi
 if [[ ! -f /usr/local/CyberCP/bin/lswsgi ]]; then
     print_status "Installing WSGI-LSAPI..."
     
-    cd /tmp
-    rm -rf wsgi-lsapi-2.1*
-    
-    wget -q https://www.litespeedtech.com/packages/lsapi/wsgi-lsapi-2.1.tgz
-    tar xf wsgi-lsapi-2.1.tgz
-    cd wsgi-lsapi-2.1
-    
-    # Let panel background jobs run between requests; build as before if the source differs.
-    /usr/local/CyberCP/bin/python -I /usr/local/CyberCP/install/lswsgi_idle_lock.py main.c \
-        || print_status "lswsgi is built without the idle lock change"
+    # The panel brings the source, checks it and makes its changes to it.
+    WORKER_BUILD=$(mktemp -d /tmp/cyberpanel-lswsgi.XXXXXX) || exit 1
+    if ! /usr/local/CyberCP/bin/python -I /usr/local/CyberCP/install/panel_worker_source.py "$WORKER_BUILD"; then
+        print_error "The panel web worker source could not be prepared."
+        exit 1
+    fi
+    cd "$WORKER_BUILD/wsgi-lsapi-2.1" || exit 1
     
     /usr/local/CyberCP/bin/python ./configure.py
     make
     
     cp lswsgi /usr/local/CyberCP/bin/
+    cd /tmp && rm -rf "$WORKER_BUILD"
     print_status "WSGI-LSAPI installed successfully"
 fi
 

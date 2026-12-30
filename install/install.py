@@ -2,11 +2,7 @@ import sys
 import subprocess
 import shutil
 import installLog as logging
-try:
-    # Imported while the installer's own directory is the working directory.
-    import lswsgi_idle_lock
-except ImportError:
-    lswsgi_idle_lock = None
+import panel_worker_source
 import argparse
 import os
 import re
@@ -1999,22 +1995,8 @@ $cfg['Servers'][$i]['LogoutURL'] = 'phpmyadminsignin.php?logout';
     def setupPythonWSGI(self):
         try:
 
-            command = "wget http://www.litespeedtech.com/packages/lsapi/wsgi-lsapi-2.1.tgz"
-            preFlightsChecks.call(command, self.distro, command, command, 1, 0, os.EX_OSERR)
-
-            command = "tar xf wsgi-lsapi-2.1.tgz"
-            preFlightsChecks.call(command, self.distro, command, command, 1, 0, os.EX_OSERR)
-
-            os.chdir("wsgi-lsapi-2.1")
-
-            # Without this the worker keeps Python's interpreter lock while it
-            # waits for a request, and panel background jobs cannot run then.
-            try:
-                if lswsgi_idle_lock is None or not lswsgi_idle_lock.apply('main.c'):
-                    logging.InstallLog.writeToFile(
-                        '[WARNING] lswsgi is built without the idle lock change.')
-            except BaseException as msg:
-                logging.InstallLog.writeToFile('[WARNING] lswsgi idle lock change not applied: ' + str(msg))
+            # The source is part of the panel; it is checked and changed here.
+            os.chdir(panel_worker_source.prepare(os.getcwd()))
 
             command = "/usr/local/CyberPanel/bin/python ./configure.py"
             preFlightsChecks.call(command, self.distro, command, command, 1, 0, os.EX_OSERR)
@@ -2031,7 +2013,8 @@ $cfg['Servers'][$i]['LogoutURL'] = 'phpmyadminsignin.php?logout';
 
             os.chdir(self.cwd)
 
-        except:
+        except BaseException as msg:
+            logging.InstallLog.writeToFile('[ERROR] The panel web worker was not built: ' + str(msg) + ' [setupPythonWSGI]')
             return 0
 
     def setupLSCPDDaemon(self):
