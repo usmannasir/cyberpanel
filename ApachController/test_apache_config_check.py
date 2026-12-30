@@ -1028,7 +1028,13 @@ class WebsiteAccountTests(unittest.TestCase):
 
     def test_a_restored_website_keeps_its_name_or_gets_one_this_server_takes(self):
         taken = {'examp1234'}.__contains__
-        self.assertEqual('examp1234', websiteAccount.restored_name('examp1234', 'example.test', taken, debian=True))
+        self.assertEqual('examp1234', websiteAccount.restored_name('examp1234', 'example.test', lambda name: False,
+                                                                   debian=True))
+        # A name that is in use on this server is not handed to the restored website.
+        for debian in (True, False):
+            name = websiteAccount.restored_name('examp1234', 'example.test', taken, debian=debian)
+            self.assertRegex(name, r'^examp\d{4,5}$')
+            self.assertNotEqual('examp1234', name)
         self.assertEqual('Examp1234', websiteAccount.restored_name('Examp1234', 'Example.test', taken, debian=False))
         name = websiteAccount.restored_name('Examp1234', 'Example.test', taken, debian=True)
         self.assertRegex(name, r'^examp\d{4,5}$')
