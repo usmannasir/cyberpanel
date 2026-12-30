@@ -514,6 +514,9 @@ class FirewallManager:
 
     def installStatusModSec(self, userID = None, data = None):
         try:
+            # The last step of the installation runs from here.
+            if ACLManager.loadedACL(userID)['admin'] != 1:
+                return ACLManager.loadErrorJson('installed', 0)
 
             command = "sudo cat " + modSec.installLogPath
             installStatus = ProcessUtilities.outputExecutioner(command)

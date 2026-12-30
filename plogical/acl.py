@@ -7,6 +7,7 @@ from manageServices.models import PDNSStatus
 from .processUtilities import ProcessUtilities
 from .legacyWebmail import legacy_data_permission_commands
 from .aclPermissions import PERMISSIONS, stored_permission
+from . import panelFilePermissions
 
 sys.path.append('/usr/local/CyberCP')
 import django
@@ -237,16 +238,34 @@ class ACLManager:
             return 0
 
     @staticmethod
-    def currentContextPermission(currentACL, context):
+    def mayAssignACL(currentACL, acl):
+        """Whether this user may give the role to an account of theirs.
+
+        Nobody but an administrator hands out a right they do not have
+        themselves. The built-in role "user" is what every new account may get.
+        """
+        if currentACL['admin'] == 1:
+            return True
+        if ACLManager.isAdminACL(acl):
+            return False
+        if acl.name == 'user':
+            return True
         try:
-            if currentACL['admin'] == 1:
-                return 1
-            elif currentACL[context] == 1:
-                return 1
-            else:
-                return 0
-        except:
-            pass
+            config = json.loads(acl.config)
+        except (TypeError, ValueError):
+            return False
+        return all(stored_permission(config, name) != 1 or stored_permission(currentACL, name) == 1
+                   for name in PERMISSIONS)
+
+    @staticmethod
+    def outranks(user, currentACL):
+        """Whether this account is an administrator and the one who acts on it is not."""
+        return currentACL['admin'] != 1 and ACLManager.isAdminACL(user.acl)
+
+    @staticmethod
+    def currentContextPermission(currentACL, context):
+        """1 or 0. A permission nobody knows is not granted."""
+        return 1 if currentACL.get('admin') == 1 or currentACL.get(context) == 1 else 0
 
     @staticmethod
     def createDefaultACLs():
@@ -1244,25 +1263,7 @@ class ACLManager:
 
             ###### fix Core CyberPanel permissions
 
-            command = "find /usr/local/CyberCP -type d -exec chmod 0755 {} \;"
-            ProcessUtilities.executioner(command, 'root', True)
-
-            command = "find /usr/local/CyberCP -type f -exec chmod 0644 {} \;"
-            ProcessUtilities.executioner(command, 'root', True)
-
-            command = "chmod -R 755 /usr/local/CyberCP/bin"
-            ProcessUtilities.executioner(command, 'root', True)
-
-            ## change owner
-
-            command = "chown -R root:root /usr/local/CyberCP"
-            ProcessUtilities.executioner(command, 'root', True)
-
-            terminalSecretPath = '/usr/local/CyberCP/terminal_jwt_secret'
-            if os.path.exists(terminalSecretPath):
-                command = "chown cyberpanel:cyberpanel %s" % terminalSecretPath
-                ProcessUtilities.executioner(command, 'root', True)
-                command = "chmod 600 %s" % terminalSecretPath
+            for command in panelFilePermissions.source_commands():
                 ProcessUtilities.executioner(command, 'root', True)
 
             ########### Fix LSCPD
@@ -1297,12 +1298,6 @@ class ACLManager:
             ProcessUtilities.executioner(command, 'root', True)
 
             command = "chmod 755 /usr/local/CyberCP/postfixSenderPolicy/client.py"
-            ProcessUtilities.executioner(command, 'root', True)
-
-            command = "chmod 640 /usr/local/CyberCP/CyberCP/settings.py"
-            ProcessUtilities.executioner(command, 'root', True)
-
-            command = "chown root:cyberpanel /usr/local/CyberCP/CyberCP/settings.py"
             ProcessUtilities.executioner(command, 'root', True)
 
             command = 'chmod +x /usr/local/CyberCP/CLManager/CLPackages.py'

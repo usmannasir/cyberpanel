@@ -44,6 +44,8 @@ from plogical.normalBackupUtilities import (
 )
 from django.http import JsonResponse
 from cyberpanel_version import version_at_least
+from plogical.errorPage import error_page
+from plogical.securityUtils import is_safe_numeric_id, is_safe_remote_host
 
 class BackupManager:
     localBackupPath = '/home/cyberpanel/localBackupPath'
@@ -58,7 +60,7 @@ class BackupManager:
             proc = httpProc(request, 'backup/index.html', currentACL)
             return proc.render()
         except BaseException as msg:
-            return HttpResponse(str(msg))
+            return error_page(msg)
 
     def backupSite(self, request=None, userID=None, data=None):
         currentACL = ACLManager.loadedACL(userID)
@@ -1023,7 +1025,7 @@ class BackupManager:
             return proc.render()
         except Exception as msg:
             logging.CyberCPLogFileWriter.writeToFile(str(msg) + ' [scheduleBackup]')
-            return HttpResponse("Error: " + str(msg))
+            return error_page('Error: the page could not be loaded. The CyberPanel log has the details.')
 
     def getCurrentBackupSchedules(self, userID=None, data=None):
         try:
@@ -1171,15 +1173,58 @@ class BackupManager:
             return HttpResponse(final_json)
 
     def remoteBackups(self, request, userID=None, data=None):
-        proc = httpProc(request, 'backup/remoteBackups.html', None, 'remoteBackups')
+        proc = httpProc(request, 'backup/remoteBackups.html', None, 'admin')
         return proc.render()
+
+    # The last line the other server writes about a transfer, whichever way it ended.
+    transferEnds = ('Backups are successfully generated and received on', 'Backups were not fully generated or transferred',
+                    'Backups are not generated', 'failed. Check the SSH error above')
+
+    @staticmethod
+    def transferRefusal(currentACL, *ipAddress):
+        """Why this user may not use the transfer from another server, or None.
+
+        It lets the other server write files here as root and restores its
+        websites, so only an administrator may.
+        """
+        if currentACL['admin'] != 1:
+            return 'Only an administrator can transfer websites from another server.'
+        if ipAddress and not is_safe_remote_host(ipAddress[0]):
+            return 'Please enter the IP address or the hostname of the other server.'
+        return None
+
+    @staticmethod
+    def allowTransferKey(ipAddress, password):
+        """Accept the key of the other server until the transfer ends."""
+        from plogical.transferKey import one_public_key
+        r = requests.post("https://" + ipAddress + ":8090/api/fetchSSHkey",
+                          data=json.dumps({'username': "admin", "password": password}), verify=False)
+        data = json.loads(r.text)
+        if data['pubKeyStatus'] != 1:
+            raise ValueError('I am sorry, I could not fetch key from remote server. Error Message: %s'
+                             % data['error_message'])
+        output = BackupManager.transferKeyCommand(
+            'writeAuthKey --ipAddress %s --key %s' % (shlex.quote(ipAddress), shlex.quote(one_public_key(data['pubKey']))))
+        if output.find("1,None") == -1:
+            raise ValueError(output)
+
+    @staticmethod
+    def transferKeyCommand(arguments):
+        return str(ProcessUtilities.outputExecutioner(
+            '/usr/local/CyberCP/bin/python %s/plogical/remoteTransferUtilities.py %s'
+            % (virtualHostUtilities.cyberPanel, arguments)))
+
+    @staticmethod
+    def removeTransferKey(ipAddress):
+        BackupManager.transferKeyCommand('removeAuthKey --ipAddress %s' % shlex.quote(ipAddress))
 
     def submitRemoteBackups(self, userID=None, data=None):
         try:
             currentACL = ACLManager.loadedACL(userID)
 
-            if ACLManager.currentContextPermission(currentACL, 'remoteBackups') == 0:
-                return ACLManager.loadErrorJson()
+            refusal = self.transferRefusal(currentACL, data['ipAddress'])
+            if refusal is not None:
+                return HttpResponse(json.dumps({'status': 0, 'error_message': refusal}))
 
             ipAddress = data['ipAddress']
             password = data['password']
@@ -1228,49 +1273,6 @@ class BackupManager:
                 data_ret = json.dumps(data_ret)
                 return HttpResponse(data_ret)
 
-            ## Fetch public key of remote server!
-
-            finalData = json.dumps({'username': "admin", "password": password})
-
-            url = "https://" + ipAddress + ":8090/api/fetchSSHkey"
-            r = requests.post(url, data=finalData, verify=False)
-            data = json.loads(r.text)
-
-            if data['pubKeyStatus'] == 1:
-                pubKey = data["pubKey"].strip("\n")
-            else:
-                final_json = json.dumps({'status': 0,
-                                         'error_message': "I am sorry, I could not fetch key from remote server. Error Message: " +
-                                                          data['error_message']
-                                         })
-                return HttpResponse(final_json)
-
-            ## write key
-
-            ## Writing key to a temporary location, to be read later by backup process.
-
-            mailUtilities.checkHome()
-
-            pathToKey = "/home/cyberpanel/" + str(randint(1000, 9999))
-
-            vhost = open(pathToKey, "w")
-            vhost.write(pubKey)
-            vhost.close()
-
-            ##
-
-            execPath = "/usr/local/CyberCP/bin/python " + virtualHostUtilities.cyberPanel + "/plogical/remoteTransferUtilities.py"
-            execPath = execPath + " writeAuthKey --pathToKey " + pathToKey
-            output = ProcessUtilities.outputExecutioner(execPath)
-
-            if output.find("1,None") > -1:
-                pass
-            else:
-                final_json = json.dumps({'status': 0, 'error_message': output})
-                return HttpResponse(final_json)
-
-            ##
-
             try:
                 finalData = json.dumps({'username': "admin", "password": password})
 
@@ -1307,8 +1309,9 @@ class BackupManager:
         try:
             currentACL = ACLManager.loadedACL(userID)
 
-            if ACLManager.currentContextPermission(currentACL, 'remoteBackups') == 0:
-                return ACLManager.loadErrorJson('remoteTransferStatus', 0)
+            refusal = self.transferRefusal(currentACL, data['ipAddress'])
+            if refusal is not None:
+                return HttpResponse(json.dumps({'remoteTransferStatus': 0, 'error_message': refusal}))
 
             ipAddress = data['ipAddress']
             password = data['password']
@@ -1336,6 +1339,8 @@ class BackupManager:
 
                 finalData = json.dumps({'username': "admin", "password": password, "ipAddress": ownIP,
                                         "accountsToTransfer": accountsToTransfer, 'port': port})
+
+                self.allowTransferKey(ipAddress, password)
 
                 url = "https://" + ipAddress + ":8090/api/remoteTransfer"
 
@@ -1373,12 +1378,14 @@ class BackupManager:
                         {'remoteTransferStatus': 1, 'error_message': "None", "dir": transfer_dir})
                     return HttpResponse(final_json)
                 else:
+                    self.removeTransferKey(ipAddress)
                     final_json = json.dumps({'remoteTransferStatus': 0,
                                              'error_message': "Can not initiate remote transfer. Error message: " +
                                                               remote_error})
                     return HttpResponse(final_json)
 
             except BaseException as msg:
+                self.removeTransferKey(ipAddress)
                 final_json = json.dumps({'remoteTransferStatus': 0,
                                          'error_message': "Can not initiate remote transfer. Error message: " +
                                                           str(msg)})
@@ -1392,8 +1399,9 @@ class BackupManager:
         try:
             currentACL = ACLManager.loadedACL(userID)
 
-            if ACLManager.currentContextPermission(currentACL, 'remoteBackups') == 0:
-                return ACLManager.loadErrorJson('remoteTransferStatus', 0)
+            refusal = self.transferRefusal(currentACL, data['ipAddress'])
+            if refusal is not None:
+                return HttpResponse(json.dumps({'remoteTransferStatus': 0, 'error_message': refusal}))
 
             ipAddress = data['ipAddress']
             password = data['password']
@@ -1407,6 +1415,8 @@ class BackupManager:
             data = json.loads(r.text)
 
             if data['fetchStatus'] == 1:
+                if any(end in data['status'] for end in self.transferEnds):
+                    self.removeTransferKey(ipAddress)
                 if data['status'].find("[5010]") > -1:
                     data = {'remoteTransferStatus': 0, 'error_message': data['status'],
                             'backupsSent': 0}
@@ -1436,8 +1446,9 @@ class BackupManager:
     def remoteBackupRestore(self, userID=None, data=None):
         try:
             currentACL = ACLManager.loadedACL(userID)
-            if ACLManager.currentContextPermission(currentACL, 'remoteBackups') == 0:
-                return ACLManager.loadErrorJson('remoteTransferStatus', 0)
+            refusal = self.transferRefusal(currentACL)
+            if refusal is not None:
+                return HttpResponse(json.dumps({'remoteRestoreStatus': 0, 'error_message': refusal}))
 
             backupDir = str(data['backupDir'])
 
@@ -1483,8 +1494,9 @@ class BackupManager:
         try:
             currentACL = ACLManager.loadedACL(userID)
 
-            if ACLManager.currentContextPermission(currentACL, 'remoteBackups') == 0:
-                return ACLManager.loadErrorJson('remoteTransferStatus', 0)
+            refusal = self.transferRefusal(currentACL)
+            if refusal is not None:
+                return HttpResponse(json.dumps({'remoteTransferStatus': 0, 'error_message': refusal}))
 
             backupDir = str(data['backupDir'])
 
@@ -1543,8 +1555,9 @@ class BackupManager:
 
             currentACL = ACLManager.loadedACL(userID)
 
-            if ACLManager.currentContextPermission(currentACL, 'remoteBackups') == 0:
-                return ACLManager.loadErrorJson('cancelStatus', 0)
+            refusal = self.transferRefusal(currentACL, data['ipAddress'])
+            if refusal is not None:
+                return HttpResponse(json.dumps({'cancelStatus': 0, 'error_message': refusal}))
 
             ipAddress = data['ipAddress']
             password = data['password']
@@ -1561,6 +1574,8 @@ class BackupManager:
             pathpid = get_remote_transfer_pid_path(dir)
             if not path or not pathpid:
                 return ACLManager.loadErrorJson('cancelStatus', 0)
+
+            self.removeTransferKey(ipAddress)
 
             finalData = json.dumps({'dir': dir, "username": username, "password": password})
             r = requests.post("https://" + ipAddress + ":8090/api/cancelRemoteTransfer", data=finalData,
@@ -2318,6 +2333,8 @@ class BackupManager:
             
             # Check if an ID was provided
             backup_id = request.GET.get('id')
+            if backup_id and not is_safe_numeric_id(backup_id):
+                return error_page('Error: this is not the number of a backup plan.')
             if not backup_id:
                 # If no ID provided, redirect to manage backups page
                 from django.shortcuts import redirect
@@ -2329,7 +2346,7 @@ class BackupManager:
                 return ACLManager.loadErrorJson('restoreStatus', 0)
         except Exception as msg:
             logging.CyberCPLogFileWriter.writeToFile(str(msg) + ' [RestoreOCBackups]')
-            return HttpResponse("Error: " + str(msg))
+            return error_page('Error: the page could not be loaded. The CyberPanel log has the details.')
 
         # Load the private key
         finalDirs = []
@@ -2339,7 +2356,7 @@ class BackupManager:
             ip = json.loads(nbd.config)['ip']
         except Exception as e:
             logging.CyberCPLogFileWriter.writeToFile(f"Failed to get backup destination: {str(e)} [RestoreOCBackups]")
-            return HttpResponse(f"Error: Failed to get backup destination configuration. {str(e)}")
+            return error_page('Error: Failed to get backup destination configuration. The CyberPanel log has the details.')
 
         # Connect to the remote server using the private key
         ssh = paramiko.SSHClient()
@@ -2354,14 +2371,14 @@ class BackupManager:
             
             if check_exists == "NOT_EXISTS":
                 logging.CyberCPLogFileWriter.writeToFile(f"SSH key not found at {private_key_path} [RestoreOCBackups]")
-                return HttpResponse(f"Error: SSH key not found at {private_key_path}. Please ensure One-click Backup is properly configured.")
+                return error_page(f"Error: SSH key not found at {private_key_path}. Please ensure One-click Backup is properly configured.")
             
             # Read the key content using ProcessUtilities
             key_content = ProcessUtilities.outputExecutioner(f'sudo cat {private_key_path}').rstrip('\n')
             
             if not key_content or key_content.startswith('cat:'):
                 logging.CyberCPLogFileWriter.writeToFile(f"Failed to read SSH key at {private_key_path} [RestoreOCBackups]")
-                return HttpResponse(f"Error: Could not read SSH key at {private_key_path}. Please check permissions.")
+                return error_page(f"Error: Could not read SSH key at {private_key_path}. Please check permissions.")
 
             # Load the private key from the content
             key_file = StringIO(key_content)
@@ -2405,13 +2422,13 @@ class BackupManager:
                         
         except paramiko.AuthenticationException as e:
             logging.CyberCPLogFileWriter.writeToFile(f"SSH Authentication failed: {str(e)} [RestoreOCBackups]")
-            return HttpResponse("Error: SSH Authentication failed. Please check your One-click Backup configuration.")
+            return error_page("Error: SSH Authentication failed. Please check your One-click Backup configuration.")
         except paramiko.SSHException as e:
             logging.CyberCPLogFileWriter.writeToFile(f"SSH Connection failed: {str(e)} [RestoreOCBackups]")
-            return HttpResponse(f"Error: Failed to connect to backup server: {str(e)}")
+            return error_page('Error: Failed to connect to backup server. The CyberPanel log has the details.')
         except Exception as e:
             logging.CyberCPLogFileWriter.writeToFile(f"Unexpected error during SSH operation: {str(e)} [RestoreOCBackups]")
-            return HttpResponse(f"Error: Failed to retrieve backup list: {str(e)}")
+            return error_page('Error: Failed to retrieve backup list. The CyberPanel log has the details.')
         finally:
             try:
                 ssh.close()

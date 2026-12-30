@@ -61,7 +61,7 @@
 <nav id="navBar" class="navbar navbar-expand-lg navbar-light bg-light">
     <div class="header-logo">
         <a href="#"><img src="{% static 'filemanager/images/fileManager.png' %}"> <span style="display: none"
-                                                                                        id="domainNameInitial">{{ domainName }}</span></a>
+                                                                                        id="domainNameInitial" ng-non-bindable>{{ domainName }}</span></a>
     </div>
     <!--- second bar ---->
 
@@ -74,7 +74,7 @@
                 <li id="editFile" class="nav-item">
                     <a onclick="return false;" ng-click="showHTMLEditorModal()" class="nav-link point-events"
                        href="#"><i class="fa fa-pencil-square-o" aria-hidden="true"></i> <span
-                            id="completeFilePath">{{ fileName }}</span> <span id="mode"
+                            id="completeFilePath" ng-non-bindable>{{ fileName }}</span> <span id="mode"
                                                                               style="display: none">{{ mode }}</span>
                         <span id="theme" style="display: none">{{ theme }}</span>
                     </a>

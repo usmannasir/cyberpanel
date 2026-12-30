@@ -30,6 +30,7 @@ from plogical.processUtilities import ProcessUtilities
 from serverStatus.serverStatusUtil import ServerStatusUtil
 import threading as multi
 from plogical.httpProc import httpProc
+from plogical.errorPage import error_page
 
 RATE_LIMIT_DIRECTORY = '/home/cyberpanel/docker_rate_limit'
 
@@ -74,7 +75,7 @@ class ContainerManager(multi.Thread):
         try:
             currentACL = ACLManager.loadedACL(self.name)
 
-            if ACLManager.currentContextPermission(currentACL, 'createContainer') == 0:
+            if currentACL['admin'] != 1:
                 return ACLManager.loadError()
 
             writeToFile = open(ServerStatusUtil.lswsInstallStatusPath, 'w')
@@ -219,7 +220,7 @@ class ContainerManager(multi.Thread):
             proc = httpProc(request, template, data, 'admin')
             return proc.render()
         except BaseException as msg:
-            return HttpResponse(str(msg))
+            return error_page(msg)
 
     def listContainers(self, request=None, userID=None, data=None):
         client = docker.from_env()
@@ -841,7 +842,7 @@ class ContainerManager(multi.Thread):
             try:
                 imageList = client.images.list()
             except docker.errors.APIError as err:
-                return HttpResponse(str(err))
+                return error_page(err)
 
             images = {}
             names = []
@@ -877,7 +878,7 @@ class ContainerManager(multi.Thread):
             return proc.render()
 
         except BaseException as msg:
-            return HttpResponse(str(msg))
+            return error_page(msg)
 
     def manageImages(self, request=None, userID=None, data=None):
         try:
@@ -907,7 +908,7 @@ class ContainerManager(multi.Thread):
             return proc.render()
 
         except BaseException as msg:
-            return HttpResponse(str(msg))
+            return error_page(msg)
 
     def getImageHistory(self, userID=None, data=None):
         try:

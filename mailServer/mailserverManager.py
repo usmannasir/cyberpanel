@@ -44,7 +44,7 @@ from plogical.processUtilities import ProcessUtilities
 from plogical.premiumEntitlements import premium_entitlement_required
 from plogical.legacyWebmail import legacy_data_permission_commands
 from plogical.dkimPublicKey import parse_dkim_public_key
-from plogical import patternForwardingMap, pipeForwarding
+from plogical import patternForwardingMap, pipeForwarding, panelFilePermissions
 from mailServer import mailboxName, mailboxPassword
 import threading as multi
 import argparse
@@ -834,6 +834,11 @@ class MailServerManager(multi.Thread):
 
     def installStatusOpenDKIM(self):
         try:
+            # The last step of the installation runs from here.
+            currentACL = ACLManager.loadedACL(self.request.session['userID'])
+            if ACLManager.currentContextPermission(currentACL, 'dkimManager') == 0:
+                return ACLManager.loadErrorJson('installed', 0)
+
             command = "sudo cat " + mailUtilities.installLogPath
             installStatus = subprocess.check_output(shlex.split(command)).decode("utf-8")
 
@@ -1554,19 +1559,8 @@ milter_default_action = accept
     def fixCyberPanelPermissions(self):
 
         ###### fix Core CyberPanel permissions
-        command = "find /usr/local/CyberCP -type d -exec chmod 0755 {} \;"
-        ProcessUtilities.executioner(command)
-
-        command = "find /usr/local/CyberCP -type f -exec chmod 0644 {} \;"
-        ProcessUtilities.executioner(command)
-
-        command = "chmod -R 755 /usr/local/CyberCP/bin"
-        ProcessUtilities.executioner(command)
-
-        ## change owner
-
-        command = "chown -R root:root /usr/local/CyberCP"
-        ProcessUtilities.executioner(command)
+        for command in panelFilePermissions.source_commands():
+            ProcessUtilities.executioner(command)
 
         ########### Fix LSCPD
 
@@ -1600,12 +1594,6 @@ milter_default_action = accept
         ProcessUtilities.executioner(command)
 
         command = "chmod 755 /usr/local/CyberCP/postfixSenderPolicy/client.py"
-        ProcessUtilities.executioner(command)
-
-        command = "chmod 640 /usr/local/CyberCP/CyberCP/settings.py"
-        ProcessUtilities.executioner(command)
-
-        command = "chown root:cyberpanel /usr/local/CyberCP/CyberCP/settings.py"
         ProcessUtilities.executioner(command)
 
         files = ['/etc/yum.repos.d/MariaDB.repo', '/etc/pdns/pdns.conf', '/etc/systemd/system/lscpd.service',

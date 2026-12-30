@@ -21,6 +21,7 @@ import argparse
 import shlex
 from plogical.processUtilities import ProcessUtilities
 from plogical.legacyWebmail import legacy_data_permission_commands
+from plogical import panelFilePermissions
 import os
 from mailServer import mailboxPassword
 import getpass
@@ -2254,19 +2255,8 @@ class MailServerManagerUtils(multi.Thread):
     def fixCyberPanelPermissions(self):
 
         ###### fix Core CyberPanel permissions
-        command = "find /usr/local/CyberCP -type d -exec chmod 0755 {} \;"
-        ProcessUtilities.executioner(command)
-
-        command = "find /usr/local/CyberCP -type f -exec chmod 0644 {} \;"
-        ProcessUtilities.executioner(command)
-
-        command = "chmod -R 755 /usr/local/CyberCP/bin"
-        ProcessUtilities.executioner(command)
-
-        ## change owner
-
-        command = "chown -R root:root /usr/local/CyberCP"
-        ProcessUtilities.executioner(command)
+        for command in panelFilePermissions.source_commands():
+            ProcessUtilities.executioner(command)
 
         ########### Fix LSCPD
 
@@ -2300,12 +2290,6 @@ class MailServerManagerUtils(multi.Thread):
         ProcessUtilities.executioner(command)
 
         command = "chmod 755 /usr/local/CyberCP/postfixSenderPolicy/client.py"
-        ProcessUtilities.executioner(command)
-
-        command = "chmod 640 /usr/local/CyberCP/CyberCP/settings.py"
-        ProcessUtilities.executioner(command)
-
-        command = "chown root:cyberpanel /usr/local/CyberCP/CyberCP/settings.py"
         ProcessUtilities.executioner(command)
 
         files = ['/etc/yum.repos.d/MariaDB.repo', '/etc/pdns/pdns.conf', '/etc/systemd/system/lscpd.service',

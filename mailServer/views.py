@@ -237,7 +237,7 @@ def installOpenDKIM(request):
 
 def installStatusOpenDKIM(request):
     try:
-        msM = MailServerManager()
+        msM = MailServerManager(request)
         return msM.installStatusOpenDKIM()
     except KeyError:
         final_dic = {'abort':1,'installed':0, 'error_message': "Not Logged In, please refresh the page or login again."}

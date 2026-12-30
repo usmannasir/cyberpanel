@@ -10,6 +10,8 @@ from .container import ContainerManager
 from .decorators import preDockerRun, dockerIsReady
 from django.views.decorators.http import require_POST
 from plogical.acl import ACLManager
+from plogical import CyberCPLogFileWriter as logging
+from plogical.errorPage import error_page
 import json
 
 # Create your views here.
@@ -111,9 +113,8 @@ def viewContainer(request, name):
     except KeyError:
         return redirect(loadLoginPage)
     except Exception as e:
-        import traceback
-        error_msg = f"Error viewing container {name}: {str(e)}\n{traceback.format_exc()}"
-        return HttpResponse(error_msg, status=500)
+        logging.CyberCPLogFileWriter.writeToFile('%s [viewContainer]' % e)
+        return error_page('The container could not be shown. The CyberPanel log has the details.', status=500)
 
 @preDockerRun
 def getTags(request):

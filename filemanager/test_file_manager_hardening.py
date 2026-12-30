@@ -16,6 +16,13 @@ from plogical import fileSystemSecurity
 ROOT = Path(__file__).resolve().parents[1]
 
 
+class EditorPageTests(unittest.TestCase):
+    def test_names_from_the_address_are_shown_as_text(self):
+        page = (ROOT / 'filemanager/templates/filemanager/editFile.html').read_text()
+        for name in ('domainNameInitial', 'completeFilePath'):
+            self.assertRegex(page, r'id="%s" ng-non-bindable>\{\{' % name)
+
+
 class EditorThemeTests(unittest.TestCase):
     def setUp(self):
         namespace = {'re': re}
