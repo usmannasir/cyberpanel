@@ -1,6 +1,7 @@
 from django.shortcuts import redirect
 from django.http import JsonResponse
 from loginSystem.views import loadLoginPage
+from .access import admin_only
 from .emailDeliveryManager import EmailDeliveryManager
 
 
@@ -13,6 +14,7 @@ def index(request):
         return redirect(loadLoginPage)
 
 
+@admin_only
 def connect(request):
     try:
         userID = request.session['userID']
@@ -22,6 +24,7 @@ def connect(request):
         return JsonResponse({'success': False, 'error': 'Not authenticated'})
 
 
+@admin_only
 def getStatus(request):
     try:
         userID = request.session['userID']
@@ -31,6 +34,7 @@ def getStatus(request):
         return JsonResponse({'success': False, 'error': 'Not authenticated'})
 
 
+@admin_only
 def disconnect(request):
     try:
         userID = request.session['userID']
@@ -40,6 +44,7 @@ def disconnect(request):
         return JsonResponse({'success': False, 'error': 'Not authenticated'})
 
 
+@admin_only
 def addDomain(request):
     try:
         userID = request.session['userID']
@@ -49,6 +54,7 @@ def addDomain(request):
         return JsonResponse({'success': False, 'error': 'Not authenticated'})
 
 
+@admin_only
 def listDomains(request):
     try:
         userID = request.session['userID']
@@ -58,6 +64,7 @@ def listDomains(request):
         return JsonResponse({'success': False, 'error': 'Not authenticated'})
 
 
+@admin_only
 def verifyDomain(request):
     try:
         userID = request.session['userID']
@@ -67,6 +74,7 @@ def verifyDomain(request):
         return JsonResponse({'success': False, 'error': 'Not authenticated'})
 
 
+@admin_only
 def getDnsRecords(request):
     try:
         userID = request.session['userID']
@@ -76,6 +84,7 @@ def getDnsRecords(request):
         return JsonResponse({'success': False, 'error': 'Not authenticated'})
 
 
+@admin_only
 def autoConfigureDns(request):
     try:
         userID = request.session['userID']
@@ -85,6 +94,7 @@ def autoConfigureDns(request):
         return JsonResponse({'success': False, 'error': 'Not authenticated'})
 
 
+@admin_only
 def removeDomain(request):
     try:
         userID = request.session['userID']
@@ -94,6 +104,7 @@ def removeDomain(request):
         return JsonResponse({'success': False, 'error': 'Not authenticated'})
 
 
+@admin_only
 def createSmtpCredential(request):
     try:
         userID = request.session['userID']
@@ -103,6 +114,7 @@ def createSmtpCredential(request):
         return JsonResponse({'success': False, 'error': 'Not authenticated'})
 
 
+@admin_only
 def listSmtpCredentials(request):
     try:
         userID = request.session['userID']
@@ -112,6 +124,7 @@ def listSmtpCredentials(request):
         return JsonResponse({'success': False, 'error': 'Not authenticated'})
 
 
+@admin_only
 def rotateSmtpPassword(request):
     try:
         userID = request.session['userID']
@@ -121,6 +134,7 @@ def rotateSmtpPassword(request):
         return JsonResponse({'success': False, 'error': 'Not authenticated'})
 
 
+@admin_only
 def deleteSmtpCredential(request):
     try:
         userID = request.session['userID']
@@ -130,6 +144,7 @@ def deleteSmtpCredential(request):
         return JsonResponse({'success': False, 'error': 'Not authenticated'})
 
 
+@admin_only
 def enableRelay(request):
     try:
         userID = request.session['userID']
@@ -139,6 +154,7 @@ def enableRelay(request):
         return JsonResponse({'success': False, 'error': 'Not authenticated'})
 
 
+@admin_only
 def disableRelay(request):
     try:
         userID = request.session['userID']
@@ -148,6 +164,7 @@ def disableRelay(request):
         return JsonResponse({'success': False, 'error': 'Not authenticated'})
 
 
+@admin_only
 def getStats(request):
     try:
         userID = request.session['userID']
@@ -157,6 +174,7 @@ def getStats(request):
         return JsonResponse({'success': False, 'error': 'Not authenticated'})
 
 
+@admin_only
 def getDomainStats(request):
     try:
         userID = request.session['userID']
@@ -166,6 +184,7 @@ def getDomainStats(request):
         return JsonResponse({'success': False, 'error': 'Not authenticated'})
 
 
+@admin_only
 def getLogs(request):
     try:
         userID = request.session['userID']
@@ -175,6 +194,7 @@ def getLogs(request):
         return JsonResponse({'success': False, 'error': 'Not authenticated'})
 
 
+@admin_only
 def checkStatus(request):
     try:
         userID = request.session['userID']

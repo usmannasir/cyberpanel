@@ -408,19 +408,12 @@ def deleteWebsite(request):
                 return api_auth_response(auth_error, 'websiteDeleteStatus')
 
             website = Websites.objects.get(domain=data['websiteName'])
-            websiteOwner = website.admin
 
             # Checked before the first change; the deletion below checks it again.
             current_acl = ACLManager.loadedACL(admin.pk)
             if ACLManager.currentContextPermission(current_acl, 'deleteWebsite') == 0 or \
                     ACLManager.checkOwnership(website.domain, admin, current_acl) != 1:
                 return ACLManager.loadErrorJson('websiteDeleteStatus', 0)
-
-            try:
-                if admin.websites_set.all().count() == 0:
-                    websiteOwner.delete()
-            except:
-                pass
 
             ## Deleting master domain
 

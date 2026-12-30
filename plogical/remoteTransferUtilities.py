@@ -4,6 +4,7 @@ import sys
 sys.path.append('/usr/local/CyberCP')
 from plogical import CyberCPLogFileWriter as logging
 from plogical import backupUtilities as backupUtil
+from plogical import transferKey
 import time
 from multiprocessing import Process
 import subprocess
@@ -16,40 +17,23 @@ from plogical.backupSchedule import backupSchedule
 class remoteTransferUtilities:
 
     @staticmethod
-    def writeAuthKey(pathToKey):
+    def writeAuthKey(key, ipAddress):
         try:
-            authorized_keys = os.path.join("/root",".ssh","authorized_keys")
-            presenseCheck = 0
-
-            try:
-                data = open(authorized_keys, "r").readlines()
-                for items in data:
-                    if items.find(open(pathToKey,"r").read()) > -1:
-                        try:
-                            os.remove(pathToKey)
-                        except:
-                            pass
-                        print("1,None")
-                        return
-            except:
-                pass
-
-            if presenseCheck == 0:
-                writeToFile = open(authorized_keys, 'a')
-                writeToFile.writelines("#Added by CyberPanel\n")
-                writeToFile.writelines(open(pathToKey,"r").read())
-                writeToFile.writelines("\n")
-                writeToFile.close()
-                try:
-                    os.remove(pathToKey)
-                except:
-                    pass
-                print("1,None")
-                return
-
+            transferKey.allow(key, ipAddress)
+            print("1,None")
         except BaseException as msg:
             logging.CyberCPLogFileWriter.writeToFile("For remote transfer, I am not able to write key to auth file, Error Message: "+str(msg))
             print("0,"+"For remote transfer, I am not able to write key to auth file, Error Message: " + str(msg))
+
+    @staticmethod
+    def removeAuthKey(ipAddress):
+        try:
+            transferKey.revoke(ipAddress)
+            print("1,None")
+        except BaseException as msg:
+            logging.CyberCPLogFileWriter.writeToFile(
+                "The SSH key of %s was not removed after the transfer: %s [removeAuthKey]" % (ipAddress, msg))
+            print("0," + str(msg))
 
     ## House keeping function to run remote backups
     @staticmethod
@@ -267,7 +251,7 @@ def main():
 
     parser = argparse.ArgumentParser(description='CyberPanel Installer')
     parser.add_argument('function', help='Specific function to call!')
-    parser.add_argument('--pathToKey', help='')
+    parser.add_argument('--key', help='The public SSH key of the other server')
 
 
     ## remote transfer arguments
@@ -286,7 +270,9 @@ def main():
     args = parser.parse_args()
 
     if args.function == "writeAuthKey":
-        remoteTransferUtilities.writeAuthKey(args.pathToKey)
+        remoteTransferUtilities.writeAuthKey(args.key, args.ipAddress)
+    elif args.function == "removeAuthKey":
+        remoteTransferUtilities.removeAuthKey(args.ipAddress)
     elif args.function == "remoteTransfer":
         remoteTransferUtilities.remoteTransfer(args.ipAddress,args.dir,args.accountsToTransfer,args.port)
     elif args.function == "remoteBackupRestore":

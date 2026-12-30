@@ -772,6 +772,8 @@ def installSpamAssassin(request):
 def installStatusSpamAssassin(request):
     try:
         userID = request.session['userID']
+        if ACLManager.loadedACL(userID)['admin'] != 1:
+            return ACLManager.loadErrorJson()
         try:
             if request.method == 'POST':
 

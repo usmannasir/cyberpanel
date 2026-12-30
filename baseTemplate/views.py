@@ -31,6 +31,7 @@ from django.views.decorators.http import require_GET, require_POST
 import pwd
 from cyberpanel_version import BUILD, VERSION
 from plogical.securityUtils import is_safe_hostname, is_safe_system_user
+from plogical.errorPage import error_page
 
 # Create your views here.
 
@@ -577,7 +578,7 @@ def upgradeVersion(request):
         return HttpResponse("Version upgrade OK.")
     except BaseException as msg:
         logging.CyberCPLogFileWriter.writeToFile(str(msg))
-        return HttpResponse(str(msg))
+        return error_page(msg)
 
 
 @ensure_csrf_cookie

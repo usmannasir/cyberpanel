@@ -648,12 +648,12 @@
                     <strong>{% trans "Success!" %}</strong> {% trans "You have successfully purchased a backup plan." %}
                 </div>
             {% elif status == 0 %}
-                <div class="alert alert-danger">
+                <div class="alert alert-danger" ng-non-bindable>
                     <i class="fas fa-exclamation-circle"></i>
                     <strong>{% trans "Error!" %}</strong> {% trans "Your purchase was not successful." %} {{ message }}
                 </div>
             {% elif status == 4 %}
-                <div class="alert alert-danger">
+                <div class="alert alert-danger" ng-non-bindable>
                     <i class="fas fa-exclamation-circle"></i>
                     {{ message }}
                 </div>
@@ -683,12 +683,12 @@
                         <tbody>
                             {% for plan in bPlans %}
                                 <tr>
-                                    <td>
+                                    <td ng-non-bindable>
                                         <i class="fas fa-user-circle" style="color: var(--accent-color, #5b5fcf); margin-right: 0.5rem;"></i>
                                         {{ plan.sftpUser }}
                                     </td>
-                                    <td><strong>{{ plan.planName }}</strong></td>
-                                    <td>{{ plan.subscription }}</td>
+                                    <td ng-non-bindable><strong>{{ plan.planName }}</strong></td>
+                                    <td ng-non-bindable>{{ plan.subscription }}</td>
                                     <td>
                                         <span style="background: var(--accent-bg, #e0e7ff); color: var(--accent-color, #5b5fcf); padding: 0.375rem 1rem; border-radius: 20px; font-size: 1rem; font-weight: 500;">
                                             {% if plan.months == '1' %}

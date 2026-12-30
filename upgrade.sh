@@ -19,8 +19,11 @@ cp -R  /usr/local/CyberCP/static/* /usr/local/CyberCP/public/static/
 # CSF support removed - discontinued on August 31, 2025
 # mkdir /usr/local/CyberCP/public/static/csf/
 find /usr/local/CyberCP -type d -exec chmod 0755 {} \;
-find /usr/local/CyberCP -type f -exec chmod 0644 {} \;
+# The files with the panel's passwords and keys keep their own permissions.
+private=(-not -path /usr/local/CyberCP/CyberCP/settings.py -not -path /usr/local/CyberCP/.env -not -path /usr/local/CyberCP/secret_key
+  -not -path /usr/local/CyberCP/.env.backup -not -path /usr/local/CyberCP/terminal_jwt_secret)
+find /usr/local/CyberCP -type f "${private[@]}" -exec chmod 0644 {} \;
 chmod -R 755 /usr/local/CyberCP/bin
-chown -R root:root /usr/local/CyberCP
+find /usr/local/CyberCP "${private[@]}" -exec chown -h root:root {} +
 chown -R lscpd:lscpd /usr/local/CyberCP/public/phpmyadmin/tmp
 systemctl restart lscpd

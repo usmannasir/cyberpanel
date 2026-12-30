@@ -113,7 +113,7 @@ class CallbackRequestTests(unittest.TestCase):
         namespace = {
             'json': json, 'open': machine_ip,
             'os': SimpleNamespace(path=SimpleNamespace(join=os.path.join, exists=lambda _: False)),
-            'ACLManager': SimpleNamespace(loadedACL=lambda _: {}, currentContextPermission=lambda *_: 1),
+            'ACLManager': SimpleNamespace(loadedACL=lambda _: {'admin': 1}),
             'ProcessUtilities': SimpleNamespace(outputExecutioner=Mock(return_value='2222\n'),
                                                 executioner=Mock()),
             'requests': SimpleNamespace(post=post),
@@ -125,11 +125,15 @@ class CallbackRequestTests(unittest.TestCase):
         lookup.return_value = [(socket.AF_INET, socket.SOCK_DGRAM, 0, '',
                                 ('172.16.0.201', 8090))]
         route.return_value = FakeRoute('172.16.0.202')
-        result = namespace['BackupManager']().starRemoteTransfer(1, {
+        manager = namespace['BackupManager']()
+        manager.transferRefusal = lambda *_: None
+        manager.allowTransferKey = Mock(side_effect=lambda *_: post.assert_not_called())
+        result = manager.starRemoteTransfer(1, {
             'ipAddress': '172.16.0.201', 'password': 'test-password',
             'accountsToTransfer': ['example.com'],
         })
         self.assertEqual(1, result['remoteTransferStatus'])
+        manager.allowTransferKey.assert_called_once_with('172.16.0.201', 'test-password')
         self.assertEqual('https://172.16.0.201:8090/api/remoteTransfer', post.call_args.args[0])
         payload = json.loads(post.call_args.kwargs['data'])
         self.assertEqual('172.16.0.202', payload['ipAddress'])

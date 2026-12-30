@@ -5166,29 +5166,10 @@ milter_default_action = accept
 
             ###### fix Core CyberPanel permissions
 
-            source_find = "find /usr/local/CyberCP"
-            if preserving_csf():
-                source_find += " -path /usr/local/CyberCP/configservercsf -prune -o"
-            command = source_find + " -type d -exec chmod 0755 {} \\;"
-            Upgrade.executioner(command, 'chown core code', 0)
-
-            command = source_find + " -type f -exec chmod 0644 {} \\;"
-            Upgrade.executioner(command, 'chown core code', 0)
-
-            command = "chmod -R 755 /usr/local/CyberCP/bin"
-            Upgrade.executioner(command, 'chown core code', 0)
-
-            ## change owner
-
-            command = source_find + " -exec chown -h root:root {} +"
-            Upgrade.executioner(command, 'chown core code', 0)
-
-            terminalSecretPath = '/usr/local/CyberCP/terminal_jwt_secret'
-            if os.path.exists(terminalSecretPath):
-                command = "chown cyberpanel:cyberpanel %s" % terminalSecretPath
-                Upgrade.executioner(command, 'chown terminal secret', 0)
-                command = "chmod 600 %s" % terminalSecretPath
-                Upgrade.executioner(command, 'chmod terminal secret', 0)
+            from plogical import panelFilePermissions
+            left_out = '-path /usr/local/CyberCP/configservercsf -prune -o' if preserving_csf() else ''
+            for command in panelFilePermissions.source_commands(left_out):
+                Upgrade.executioner(command, 'chown core code', 0)
 
             ########### Fix LSCPD
 

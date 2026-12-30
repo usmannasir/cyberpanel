@@ -13,6 +13,7 @@ from unittest import mock
 
 from jose import JWTError, jwt
 
+from plogical import panelFilePermissions
 from plogical.securityUtils import (
     TERMINAL_JWT_AUDIENCE,
     TERMINAL_JWT_ISSUER,
@@ -82,23 +83,7 @@ class TerminalSecretTests(unittest.TestCase):
         self.assertNotIn("CyberCPLogFileWriter.writeLog(", source)
 
     def test_permission_repairs_preserve_terminal_secret_access(self):
-        root = pathlib.Path(__file__).parents[1]
-        for script_path in (root / "plogical/acl.py", root / "plogical/upgrade.py"):
-            source = script_path.read_text(encoding="utf-8")
-            self.assertIn(
-                'terminalSecretPath = '
-                "'/usr/local/CyberCP/terminal_jwt_secret'",
-                source,
-            )
-            self.assertIn(
-                'command = "chown cyberpanel:cyberpanel %s" % '
-                'terminalSecretPath',
-                source,
-            )
-            self.assertIn(
-                'command = "chmod 600 %s" % terminalSecretPath',
-                source,
-            )
+        self.assertIn(("terminal_jwt_secret", "cyberpanel:cyberpanel", "600"), panelFilePermissions.PRIVATE_FILES)
 
     def test_secret_is_created_once_with_private_permissions(self):
         with tempfile.TemporaryDirectory() as temp_dir:

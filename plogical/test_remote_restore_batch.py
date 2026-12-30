@@ -200,27 +200,27 @@ class RemoteRestoreBatchTests(unittest.TestCase):
                're': __import__('re'), 'shlex': __import__('shlex'),
                'time': SimpleNamespace(sleep=lambda n: None)}
         acl = Mock()
-        acl.currentContextPermission.return_value = 1
         acl.commandInjectionCheck.return_value = 0
         env['ACLManager'] = acl
+        manager = SimpleNamespace(transferRefusal=lambda acl: None)
         commands = Mock()
         commands.checkedExecutioner.return_value = 1  # the log exists
         env['ProcessUtilities'] = commands
         exec(compile(ast.Module(body=[method], type_ignores=[]), str(path), 'exec'), env)
         for status, expected in [('completed[success]', 1), ('Error[Failed]', 0), ('[5009]\ncompleted[success]', 0)]:
             commands.outputExecutioner.return_value = (1, status)
-            result = env['localRestoreStatus'](None, userID=1, data={'backupDir': 'test'})
+            result = env['localRestoreStatus'](manager, userID=1, data={'backupDir': 'test'})
             self.assertEqual(result['remoteTransferStatus'], expected)
             self.assertEqual(result['status'], status)
         for unavailable in (None, (0, 'cat: No such file'), (0, 'Permission denied'), (1, '')):
             commands.outputExecutioner.return_value = unavailable
-            result = env['localRestoreStatus'](None, userID=1, data={'backupDir': 'test'})
+            result = env['localRestoreStatus'](manager, userID=1, data={'backupDir': 'test'})
             self.assertEqual(result['remoteTransferStatus'], 0)
             self.assertEqual(result['complete'], 0)
         # Polled before the worker has written its log: still starting, keep polling.
         commands.checkedExecutioner.return_value = 0
         commands.outputExecutioner.reset_mock()
-        result = env['localRestoreStatus'](None, userID=1, data={'backupDir': 'test'})
+        result = env['localRestoreStatus'](manager, userID=1, data={'backupDir': 'test'})
         self.assertEqual((1, 0), (result['remoteTransferStatus'], result['complete']))
         commands.outputExecutioner.assert_not_called()
         self.assertEqual("test -e /home/backup/transfer-test/backup_log",

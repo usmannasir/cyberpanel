@@ -24,6 +24,7 @@ import jwt
 from datetime import datetime, timedelta
 import OpenSSL
 from plogical.processUtilities import ProcessUtilities
+from plogical.errorPage import error_page
 import os
 import re
 from plogical.securityUtils import (
@@ -828,7 +829,7 @@ def modifyWebsite(request):
         wm = WebsiteManager()
         return wm.modifyWebsite(request, userID)
     except BaseException as msg:
-        return HttpResponse(str(msg))
+        return error_page(msg)
 
     except KeyError:
         return redirect(loadLoginPage)

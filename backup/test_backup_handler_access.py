@@ -65,8 +65,8 @@ class CancelRemoteBackupTests(unittest.TestCase):
         self.remote = Mock()
         self.remote.post.return_value = SimpleNamespace(text='{"cancelStatus": 1}')
         self.acl = Mock()
-        self.acl.currentContextPermission.return_value = 1
         self.acl.loadErrorJson.return_value = SimpleNamespace(content=b'{"cancelStatus": 0}')
+        self.manager = SimpleNamespace(transferRefusal=Mock(return_value=None), removeTransferKey=Mock())
         self.cancel = load_method('backup/backupManager.py', 'BackupManager', 'cancelRemoteBackup', dict(
             json=json, shlex=shlex, requests=self.remote, ACLManager=self.acl, ProcessUtilities=self.root,
             logging=SimpleNamespace(CyberCPLogFileWriter=SimpleNamespace(writeToFile=Mock())),
@@ -74,7 +74,7 @@ class CancelRemoteBackupTests(unittest.TestCase):
 
     def run_cancel(self, transfer):
         data = {'ipAddress': '198.51.100.7', 'password': 'remote-password', 'dir': transfer}
-        return json.loads(self.cancel(None, userID=1, data=data).content)
+        return json.loads(self.cancel(self.manager, userID=1, data=data).content)
 
     def commands(self):
         return [call[0][0] for call in self.root.outputExecutioner.call_args_list
@@ -85,6 +85,13 @@ class CancelRemoteBackupTests(unittest.TestCase):
         directory = securityUtils.get_remote_transfer_dir_path('4821')
         self.assertEqual(['sudo cat ' + shlex.quote(directory + '/pid'), 'sudo kill -KILL 4242',
                           'sudo rm -rf ' + shlex.quote(directory)], self.commands())
+        self.manager.removeTransferKey.assert_called_once_with('198.51.100.7')
+
+    def test_who_may_not_transfer_cancels_nothing(self):
+        self.manager.transferRefusal.return_value = 'Only an administrator'
+        self.assertEqual(0, self.run_cancel('4821')['cancelStatus'])
+        self.assertEqual([], self.commands())
+        self.remote.post.assert_not_called()
 
     def test_anything_but_a_transfer_number_runs_no_command_and_contacts_no_server(self):
         for transfer in ('4821 /etc', '../../etc', '4821/../..', '', 'abc', '-1', None, ['4821'],

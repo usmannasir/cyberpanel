@@ -105,7 +105,7 @@ class UpgraderErrorOutputTests(unittest.TestCase):
         commands = [text(node) for node in ast.walk(ast.parse(SOURCE))]
         commands = [value for value in commands
                     if isinstance(value, str) and ' -exec ' in value and value.rstrip().endswith(';')]
-        self.assertEqual(len(commands), 5)
+        self.assertEqual(len(commands), 3)
         for command in commands:
             self.assertTrue(command.endswith(' {} \\;'), command)
 

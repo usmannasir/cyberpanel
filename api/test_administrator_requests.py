@@ -148,10 +148,12 @@ class OtherAccountTests(Accounts):
             self.manager.return_value.submitWebsiteDeletion.assert_not_called()
         self.acl.checkOwnership.assert_called_with('example.com', self.accounts['stranger'], {'admin': 0})
 
-    def test_website_deletion_by_an_authorized_account_is_unchanged(self):
+    def test_website_deletion_by_an_authorized_account_removes_the_website_and_no_panel_account(self):
+        # An administrator without websites of their own must not cost the owner their account.
+        self.accounts['admin'].websites_set.all.return_value.count.return_value = 0
         answer, owner = self.deletion('admin')
         self.assertEqual(1, answer['websiteDeleteStatus'])
-        owner.delete.assert_called_once_with()
+        owner.delete.assert_not_called()
         self.manager.return_value.submitWebsiteDeletion.assert_called_once()
 
     def test_only_an_administrator_starts_the_backup_plans_of_every_account(self):

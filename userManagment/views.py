@@ -215,8 +215,8 @@ def submitUserCreation(request):
 
             elif currentACL['changeUserACL'] == 1:
 
-                # A non-admin must not be able to create an admin-level account.
-                if ACLManager.isAdminACL(selectedACL):
+                # A non-admin must not be able to create an account with more rights than their own.
+                if not ACLManager.mayAssignACL(currentACL, selectedACL):
                     data_ret = {'status': 0, 'createStatus': 0,
                                 'error_message': "You are not authorized to access this resource."}
 
@@ -400,7 +400,7 @@ def saveModifications(request):
 
             if currentACL['admin'] == 1:
                 pass
-            elif user.owner == loggedUser.pk:
+            elif user.owner == loggedUser.pk and not ACLManager.outranks(user, currentACL):
                 pass
             elif user.pk == loggedUser.pk:
                 pass
@@ -527,7 +527,8 @@ def submitUserDeletion(request):
             currentUser = Administrator.objects.get(pk=userID)
             userInQuestion = Administrator.objects.get(userName=accountUsername)
 
-            if ACLManager.checkUserOwnerShip(currentACL, currentUser, userInQuestion):
+            if ACLManager.checkUserOwnerShip(currentACL, currentUser, userInQuestion) \
+                    and not ACLManager.outranks(userInQuestion, currentACL):
 
                 if force:
                     userACL = ACLManager.loadedACL(userInQuestion.pk)
@@ -766,11 +767,12 @@ def changeACLFunc(request):
             selectedUser = Administrator.objects.get(userName=data['selectedUser'])
             loggedUser = Administrator.objects.get(pk=val)
 
-            # A non-admin may only re-ACL users they own, and may never assign an
-            # admin-level ACL (that would escalate the target to super-admin).
+            # A non-admin may only re-ACL users they own, never themselves, and
+            # only with a role that has no right they lack.
             if (ACLManager.checkUserOwnerShip(currentACL, loggedUser, selectedUser) == 0
-                    or ACLManager.isAdminACL(selectedACL)):
-                finalResponse = ACLManager.loadErrorJson()
+                    or selectedUser.pk == loggedUser.pk or ACLManager.outranks(selectedUser, currentACL)
+                    or not ACLManager.mayAssignACL(currentACL, selectedACL)):
+                return ACLManager.loadErrorJson()
             else:
                 selectedUser.acl = selectedACL
                 selectedUser.save()
@@ -1013,7 +1015,7 @@ def controlUserState(request):
 
             if currentACL['admin'] == 1:
                 pass
-            elif user.owner == loggedUser.pk:
+            elif user.owner == loggedUser.pk and not ACLManager.outranks(user, currentACL):
                 pass
             elif user.pk == loggedUser.pk:
                 pass
