@@ -27,6 +27,27 @@ CONTENT_SECURITY_POLICY = (
 )
 
 
+# What a value may not contain: on the pages of the panel, and on the addresses that take JSON of other programs.
+REFUSED_SIGNS = ('- -', '\n', ';', '&', '|', '...', '`', '$', '(', ')', "'", '[', ']', '{', '}', ':', '<', '>')
+REFUSED_API_SIGNS = ('- -', '\n', ';', '&&', '|', '...', '`', '$', '../')
+API_PATHS = ('/api/', '/cloudAPI/', '/docker/', '/websites/docker/', '/aiscanner/scheduled-scans')
+API_PAGES = ('/verifyLogin', '/users/submitUserCreation', '/emailPremium/saveSpamAssassinConfigurations')
+
+
+def texts_inside(value):
+    """Every text in a list or an object, however deep: the values, and the names in objects."""
+    waiting = [value]
+    while waiting:
+        item = waiting.pop()
+        if isinstance(item, dict):
+            yield from map(str, item)
+            waiting.extend(item.values())
+        elif isinstance(item, (list, tuple)):
+            waiting.extend(item)
+        elif isinstance(item, str):
+            yield item
+
+
 class secMiddleware:
     HIGH = 0
     LOW = 1
@@ -46,6 +67,20 @@ class secMiddleware:
             and mailbox_secret.present(request)
             and mailbox_secret.still_current(request)
         )
+
+    # The most a request may bring that needs no sign-in. Such a request is
+    # refused before any of it is read; a webhook, the API and the cloud API
+    # may bring more than a sign-in form.
+    SMALL_BODY = 1024 * 1024
+    LARGE_BODY = 32 * 1024 * 1024
+
+    @staticmethod
+    def _body_length(request):
+        """The length the request declares: more than that is never read."""
+        try:
+            return max(0, int(request.META.get('CONTENT_LENGTH') or 0))
+        except ValueError:
+            return 0
 
     get_client_ip = staticmethod(get_client_ip)
 
@@ -84,6 +119,11 @@ class secMiddleware:
     def __call__(self, request):
 
         ######
+
+        # No page has such an address. The checks below would take it for
+        # another page than the one that answers it.
+        if any(part in ('.', '..') for part in request.path_info.split('/')):
+            return self._security_headers(HttpResponse('Bad request.', status=400))
 
         from plogical.processUtilities import ProcessUtilities
         FinalURL = request.build_absolute_uri().split('?')[0]
@@ -153,6 +193,14 @@ class secMiddleware:
             or pathActual == '/logout' or pathActual.startswith('/api') or publicWebmailRequest or roundcubeRequest
             or webhook_pattern.match(pathActual) or pathActual.startswith('/cloudAPI'))
 
+        if needsNoSignIn and not roundcubeRequest:  # Roundcube's gateway has its own limit.
+            large = pathActual.startswith(('/api', '/cloudAPI')) or webhook_pattern.match(pathActual)
+            if self._body_length(request) > (self.LARGE_BODY if large else self.SMALL_BODY):
+                message = 'The request is too large.'
+                return self._security_headers(HttpResponse(json.dumps({
+                    'error_message': message, 'errorMessage': message,
+                }), content_type='application/json', status=413))
+
         if needsNoSignIn or standaloneWebmailRequest:
             pass
         else:
@@ -163,7 +211,7 @@ class secMiddleware:
             except:
                 signedIn = False
             if not signedIn:
-                if bool(request.body):
+                if self._body_length(request):
                     final_dic = {
                         'error_message': "This request need session.",
                         "errorMessage": "This request need session."}
@@ -256,11 +304,16 @@ class secMiddleware:
                 webmailRequest = pathActual.startswith('/webmail/')
 
                 # The Multi-Server forms that take a password, a pairing code or a
-                # confirmation number: a refused one is never written to the log.
+                # confirmation number.
+                def refused(name):
+                    # The request itself may hold passwords: only the field is named.
+                    return 'Refused the field %r of a request to %s.' % (str(name)[:60], pathActual)
+
                 node_control = routedPath in (
                     '/multiserver/nodes/control', '/multiserver/nodes/add',
                     '/multiserver/controllers/control', '/multiserver/role',
                 )
+                isAPIEndpoint = pathActual.startswith(API_PATHS) or pathActual in API_PAGES
                 for key, value in ({} if webmailRequest else data).items():
                     if node_control and key == 'password':
                         continue  # Opaque credential consumed only by the password verifier.
@@ -341,6 +394,19 @@ class secMiddleware:
                             final_json = json.dumps(final_dic)
                             return HttpResponse(final_json)
 
+                    # Lists and objects are checked all the way down. Only the
+                    # settings of a container are free text, and its page quotes them.
+                    if (type(value) in (list, dict)
+                            and not (key == 'envList' and pathActual.startswith('/docker/'))
+                            and any(sign in text for text in texts_inside(
+                                [item for item in value if not isinstance(item, str)] if type(value) == list else value)
+                                for sign in (REFUSED_API_SIGNS if isAPIEndpoint else REFUSED_SIGNS))):
+                        logging.writeToFile(refused(key))
+                        message = 'Data supplied is not accepted: a list or an object contains characters that are not allowed.'
+                        return self._security_headers(HttpResponse(json.dumps({
+                            'error_message': message, 'errorMessage': message,
+                        }), content_type='application/json'))
+
                     if type(value) == str or type(value) == bytes:
                         pass
                     elif type(value) == list:
@@ -355,7 +421,7 @@ class secMiddleware:
                                 "]") > -1 or items.find("{") > -1 or items.find("}") > -1 \
                                     or items.find(":") > -1 or items.find("<") > -1 or items.find(
                                 ">") > -1 or items.find("&") > -1):
-                                logging.writeToFile('Rejected node control input' if node_control else request.body)
+                                logging.writeToFile(refused(key))
                                 final_dic = {
                                     'error_message': "Data supplied is not accepted, following characters are not allowed in the input ` $ & ( ) [ ] { } ; : ‘ < >.",
                                     "errorMessage": "Data supplied is not accepted, following characters are not allowed in the input ` $ & ( ) [ ] { } ; : ‘ < >."}
@@ -367,19 +433,13 @@ class secMiddleware:
                     if key == 'backupDestinations':
                         if re.match('^[a-z|0-9]+:[a-z|0-9|\.]+\/?[A-Z|a-z|0-9|\.]*$',
                                     value) == None and value != 'local':
-                            logging.writeToFile('Rejected node control input' if node_control else request.body)
+                            logging.writeToFile(refused(key))
                             final_dic = {'error_message': "Data supplied is not accepted.",
                                          "errorMessage": "Data supplied is not accepted."}
                             final_json = json.dumps(final_dic)
                             return HttpResponse(final_json)
 
                     # Allow JSON structure characters for API endpoints but keep security checks for dangerous characters
-                    isAPIEndpoint = (pathActual.find('api/remoteTransfer') > -1 or pathActual.find('api/verifyConn') > -1 or 
-                                   pathActual.find('saveSpamAssassinConfigurations') > -1 or 
-                                   pathActual.find('docker') > -1 or pathActual.find('cloudAPI') > -1 or 
-                                   pathActual.find('verifyLogin') > -1 or pathActual.find('submitUserCreation') > -1 or 
-                                   pathActual.find('/api/') > -1 or pathActual.find('aiscanner/scheduled-scans') > -1)
-                    
                     if isAPIEndpoint:
                         # Skip validation for fields that contain legitimate code/scripts
                         if key == 'content' or key == 'fileContent' or key == 'configData' or key == 'rewriteRules' or key == 'modSecRules' or key == 'contentNow' or key == 'emailMessage':
@@ -397,7 +457,7 @@ class secMiddleware:
                             value.find('&&') > -1 or value.find('||') > -1 or value.find('|') > -1 or
                             value.find('...') > -1 or value.find("`") > -1 or value.find("$") > -1 or
                             value.find('../') > -1 or value.find('../../') > -1):
-                            logging.writeToFile('Rejected node control input' if node_control else request.body)
+                            logging.writeToFile(refused(key))
                             final_dic = {
                                 'error_message': "API request contains potentially dangerous characters: `;`, `&&`, `||`, `|`, `` ` ``, `$`, `../` are not allowed.",
                                 "errorMessage": "API request contains potentially dangerous characters."
@@ -427,7 +487,7 @@ class secMiddleware:
                             "{") > -1 or value.find("}") > -1 \
                                 or value.find(":") > -1 or value.find("<") > -1 or value.find(">") > -1 or value.find(
                             "&") > -1):
-                            logging.writeToFile('Rejected node control input' if node_control else request.body)
+                            logging.writeToFile(refused(key))
                             final_dic = {
                                 'error_message': "Data supplied is not accepted, following characters are not allowed in the input ` $ & ( ) [ ] { } ; : ‘ < >.",
                                 "errorMessage": "Data supplied is not accepted, following characters are not allowed in the input ` $ & ( ) [ ] { } ; : ‘ < >."}
@@ -439,7 +499,7 @@ class secMiddleware:
                             or key.find("'") > -1 or key.find("[") > -1 or key.find("]") > -1 or key.find(
                         "{") > -1 or key.find("}") > -1 \
                             or key.find(":") > -1 or key.find("<") > -1 or key.find(">") > -1 or key.find("&") > -1):
-                        logging.writeToFile('Rejected node control input' if node_control else request.body)
+                        logging.writeToFile(refused(key))
                         final_dic = {'error_message': "Data supplied is not accepted.",
                                      "errorMessage": "Data supplied is not accepted following characters are not allowed in the input ` $ & ( ) [ ] { } ; : ‘ < >."}
                         final_json = json.dumps(final_dic)

@@ -32,14 +32,15 @@ def command_as_account(command, account, shell):
     return prefix + (['sh', '-c', command] if shell else shlex.split(command))
 
 
-def runs_one_command(command):
+def runs_one_command(command, quoted_lines=False):
     """True when the shell would run one simple command and nothing else.
 
     Quoting is followed the way the shell follows it, so separators inside
     quotes are ordinary text. Discarding error output at the end of the line
-    is the one redirection accepted.
+    is the one redirection accepted. With quoted_lines a value inside quotes
+    may have several lines.
     """
-    if not isinstance(command, str) or any(char in command for char in '\n\r\x00'):
+    if not isinstance(command, str) or any(char in command for char in ('\x00' if quoted_lines else '\n\r\x00')):
         return False
     text = command.rstrip()
     if text.endswith(STDERR_DISCARD):
@@ -63,7 +64,7 @@ def runs_one_command(command):
                 quote = None
         elif char in '\'"':
             quote = char
-        elif char in ';&|<>()':
+        elif char in ';&|<>()\n\r':
             return False
         index += 1
     return quote is None
@@ -73,3 +74,16 @@ def leaves_its_account(command):
     """True for a line that switches to another account but runs more than that one command."""
     return (isinstance(command, str) and command.lstrip().startswith('sudo -u ')
             and not runs_one_command(command))
+
+
+# The panel's own programs, which it starts through the privileged helper with
+# values of a request behind them. No such line joins commands on purpose.
+OWN_PROGRAM = re.compile(r'\s*(?:sudo\s+)?/usr/local/(?:CyberCP|CyberPanel)/bin/python[0-9.]*\s')
+
+
+def runs_too_much(command):
+    """True for a line that must be one command and would be more: one for a
+    website's account, or one that starts a program of the panel."""
+    return leaves_its_account(command) or (
+        isinstance(command, str) and OWN_PROGRAM.match(command) is not None
+        and not runs_one_command(command, quoted_lines=True))
