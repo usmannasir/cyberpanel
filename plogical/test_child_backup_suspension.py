@@ -17,6 +17,8 @@ from plogical.childDomainState import (
 from plogical import websiteSuspension
 from managePHP.phpConfig import normalized_php_selection, stored_php_selection
 from plogical.test_child_creation_suspension import load_creation_methods
+from plogical.fileSystemSecurity import read_text_file_under
+from plogical.siteValues import checked_backup_metadata
 
 
 def method_ast(file_name, cls_name, method_name):
@@ -69,21 +71,24 @@ class ChildXmlRestoreTests(unittest.TestCase):
         self.worker = MagicMock()
         self.worker.createDomain.return_value = (1, 'None')
         self.ns = {'os': os, 'ElementTree': ElementTree, 'logging': MagicMock(),
-                   'Websites': MagicMock(), 'virtualHostUtilities': self.worker,
+                   'Websites': MagicMock(), 'virtualHostUtilities': self.worker, 'ACLManager': MagicMock(),
+                   'read_text_file_under': read_text_file_under, 'checked_backup_metadata': checked_backup_metadata,
+                   'site_home': lambda website: self.temp.name,
                    'normalized_php_selection': normalized_php_selection, 'stored_php_selection': stored_php_selection}
         exec(compile(ast.Module(body=[method], type_ignores=[]), 'restoreMeta', 'exec'), self.ns)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.meta = Path(self.temp.name) / 'meta.xml'
+        self.ns['Websites'].objects.get.return_value.domain = 'parent.test'
 
     def restore(self, state):
         xml = '<metaFile><masterDomain>parent.test</masterDomain><ChildDomains><domain>'
-        xml += '<domain>child.test</domain><path>/home/site/child</path><phpSelection>PHP 8.3</phpSelection>'
+        xml += '<domain>child.test</domain><path>/home/parent.test/child</path><phpSelection>PHP 8.3</phpSelection>'
         if state is not None:
             xml += '<state>%s</state>' % state
         xml += '</domain></ChildDomains></metaFile>'
         self.meta.write_text(xml)
-        return self.ns['startRestore'](str(self.meta), str(Path(self.temp.name) / 'status'))
+        return self.ns['startRestore'](str(self.meta), str(Path(self.temp.name) / 'status'), 'parent.test')
 
     def test_saved_suspension_is_passed_before_creation_and_reconciled(self):
         self.assertEqual(self.restore('0'), 1)

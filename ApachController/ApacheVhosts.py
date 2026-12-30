@@ -15,6 +15,7 @@ from plogical.CyberCPLogFileWriter import CyberCPLogFileWriter as logging
 from plogical.processUtilities import ProcessUtilities
 from ApachController import apacheConfigCheck
 import re
+from plogical.siteValues import usable_email
 
 class ApacheVhost:
     apacheInstallStatusPath = '/home/cyberpanel/apacheInstallStatus'
@@ -172,6 +173,7 @@ class ApacheVhost:
 
     @staticmethod
     def perHostVirtualConf(administratorEmail,externalApp, virtualHostUser, phpVersion, virtualHostName):
+        administratorEmail = usable_email(administratorEmail, virtualHostName)
         try:
 
             if ProcessUtilities.decideDistro() == ProcessUtilities.centos or ProcessUtilities.decideDistro() == ProcessUtilities.cent8:
@@ -255,17 +257,6 @@ class ApacheVhost:
                 ApacheVhost.lswsMainConf, (vhostConfs.proxyApacheBackend, vhostConfs.proxyApacheBackendSSL),
                 logging.writeToFile)
 
-            return [1, 'None']
-        except BaseException as msg:
-            return [0, str(msg)]
-
-    @staticmethod
-    def reWrite(domain_name):
-        try:
-            domainPath = '/home/' + domain_name + '/public_html/.htaccess'
-            confFile = open(domainPath, "w+")
-            confFile.write("REWRITERULE ^(.*)$ HTTP://apachebackend/$1 [P]")
-            confFile.close()
             return [1, 'None']
         except BaseException as msg:
             return [0, str(msg)]
@@ -373,6 +364,7 @@ class ApacheVhost:
 
     @staticmethod
     def perHostVirtualConfChild(administratorEmail, externalApp, virtualHostUser, phpVersion, virtualHostName, path):
+        administratorEmail = usable_email(administratorEmail, virtualHostName)
         try:
 
             ## Non - SSL Conf
@@ -479,6 +471,7 @@ class ApacheVhost:
     @staticmethod
     def perHostVirtualConfOLS(vhFile, administratorEmail):
         # General Configurations tab
+        administratorEmail = usable_email(administratorEmail, os.path.basename(os.path.dirname(vhFile)))
         try:
             confFile = open(vhFile, "w+")
             virtualHostName = vhFile.split('/')[6]

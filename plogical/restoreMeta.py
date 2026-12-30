@@ -15,6 +15,10 @@ from plogical import databaseAccounts
 from databases.models import Databases
 import argparse
 from managePHP.phpConfig import stored_php_selection
+from plogical.acl import ACLManager
+from plogical.backupV2Repository import own_mailbox
+from plogical.fileSystemSecurity import read_text_file_under
+from plogical.siteValues import checked_backup_metadata, site_home
 try:
     from plogical.virtualHostUtilities import virtualHostUtilities
     from plogical.mailUtilities import mailUtilities
@@ -26,12 +30,28 @@ except:
 class restoreMeta():
 
     @staticmethod
-    def startRestore(metaPath, statusPath):
+    def startRestore(metaPath, statusPath, websiteName):
+        """Rebuild what the metadata of a website lists, for that website and no other.
+
+        The metadata lies in the website's own folder, whose owner can write
+        anything into it, and this runs as root. The website is therefore the
+        one the restore was started for, and every name in the file is held to
+        what its owner could create on the pages.
+        """
         try:
 
-            ## extracting master domain for later use
-            backupMetaData = ElementTree.parse(metaPath)
-            masterDomain = backupMetaData.find('masterDomain').text
+            website = Websites.objects.get(domain=websiteName)
+            masterDomain = website.domain
+            owner = website.admin
+            ownerACL = ACLManager.loadedACL(owner.pk)
+
+            backupMetaData = ElementTree.fromstring(
+                read_text_file_under(site_home(masterDomain), metaPath).encode('utf-8'))
+            checked_backup_metadata(backupMetaData, masterDomain)
+            for name in ([child.findtext('domain') for child in backupMetaData.findall('ChildDomains/domain')]
+                         + [alias.text for alias in backupMetaData.findall('Aliases/alias')]):
+                if ACLManager.checkSiteName(name, owner, ownerACL, masterDomain=masterDomain) == 0:
+                    raise ValueError(ACLManager.siteNameError(name, ownerACL))
 
             ########### Creating child/sub/addon/parked domains
 
@@ -52,7 +72,7 @@ class restoreMeta():
                     independentState = None if savedState is None else normalize_child_state(savedState)
 
                     result = virtualHostUtilities.createDomain(masterDomain, domain, stored_php_selection(phpSelection), path, 0, 0, 0,
-                                                               'admin', 0, independentState=independentState)
+                                                               owner.userName, 0, independentState=independentState)
                     if result[0] != 1:
                         raise RuntimeError('Could not restore child domain %s: %s' % (domain, result[1]))
                     virtualHostUtilities.restoreChildDomainState(domain, independentState, masterDomain)
@@ -67,7 +87,7 @@ class restoreMeta():
             aliases = backupMetaData.findall('Aliases/alias')
 
             for items in aliases:
-                virtualHostUtilities.createAlias(masterDomain, items.text, 0, "", "", "admin")
+                virtualHostUtilities.createAlias(masterDomain, items.text, 0, "", "", owner.userName)
 
             ## Restoring email accounts
 
@@ -79,6 +99,10 @@ class restoreMeta():
                 for emailAccount in emailAccounts:
 
                     email = emailAccount.find('email').text
+                    if not own_mailbox(email, masterDomain):
+                        logging.statusWriter(statusPath, 'Left out, because it is not a mailbox of this website: %r'
+                                             % str(email)[:80])
+                        continue
                     username = email.split("@")[0]
                     password = emailAccount.find('password').text
 
@@ -112,7 +136,6 @@ class restoreMeta():
             ## Create databases
 
             databases = backupMetaData.findall('Databases/database')
-            website = Websites.objects.get(domain=masterDomain)
 
             for database in databases:
 
@@ -173,6 +196,7 @@ def main():
     parser.add_argument('function', help='Specific a function to call!')
     parser.add_argument('--metaPath', help='')
     parser.add_argument('--statusFile', help='!')
+    parser.add_argument('--website', help='The website whose metadata this is.')
 
     ## backup restore arguments
 
@@ -183,7 +207,7 @@ def main():
 
 
     if args.function == "submitRestore":
-        raise SystemExit(0 if restoreMeta.startRestore(args.metaPath,args.statusFile) == 1 else 1)
+        raise SystemExit(0 if restoreMeta.startRestore(args.metaPath, args.statusFile, args.website) == 1 else 1)
 
 if __name__ == "__main__":
     main()

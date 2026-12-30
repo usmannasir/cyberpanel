@@ -53,6 +53,7 @@ from cyberpanel_version import (
 )
 from plogical.backupIntegrity import safe_extract, backup_command_error
 from plogical.websiteSuspension import validate_stored_domain
+from plogical.siteValues import checked_backup_metadata
 from plogical.backupMetadata import backup_includes_mail_domain, backup_uses_apache
 from plogical.backupExcludes import rsync_exclude_arguments
 from managePHP.phpConfig import stored_php_selection
@@ -682,7 +683,7 @@ class backupUtilities:
 
             backupMetaData = ElementTree.parse(os.path.join(path, 'meta.xml'))
 
-            domain = backupMetaData.find('masterDomain').text
+            domain = checked_backup_metadata(backupMetaData.getroot())
             phpSelection = backupMetaData.find('phpSelection').text
             externalApp = backupMetaData.find('externalApp').text
             # The website keeps its account name unless this server's tool
@@ -730,6 +731,15 @@ class backupUtilities:
                     initWebsitesLimit = int(backupMetaData.find('initWebsitesLimit').text)
                     from loginSystem.models import ACL
                     acl = ACL.objects.get(name=backupMetaData.find('aclName').text)
+                    if ACLManager.isAdminACL(acl):
+                        # A backup file can say anything: it never makes an
+                        # administrator of this server.
+                        acl, type, owner = ACL.objects.get(name='user'), 3, admin.pk
+                        notice = ('The owner %s of this backup was an administrator and was recreated as a normal '
+                                  'user. Change the role under Users > Change User ACL if that is wanted.'
+                                  % repr(userName)[:120])
+                        logging.CyberCPLogFileWriter.writeToFile(notice + ' [createWebsiteFromBackup]')
+                        logging.CyberCPLogFileWriter.statusWriter(os.path.join(path, 'status'), notice)
                     siteUser = Administrator(userName=userName, password=userPassword, firstName=firstName,
                                              initWebsitesLimit=initWebsitesLimit, acl=acl,
                                              lastName=lastName, email=email, type=type, owner=owner, token=token,
@@ -873,7 +883,12 @@ class backupUtilities:
 
             ## extracting master domain for later use
             backupMetaData = ElementTree.parse(os.path.join(completPath, "meta.xml"))
-            masterDomain = backupMetaData.find('masterDomain').text
+            try:
+                masterDomain = checked_backup_metadata(backupMetaData.getroot())
+            except ValueError as refusal:
+                logging.CyberCPLogFileWriter.statusWriter(
+                    status, 'This backup was not restored, nothing was changed. %s [575][5009]' % refusal)
+                return 0
             existingWebsite = Websites.objects.filter(domain=masterDomain).first()
             if existingWebsite is not None:
                 from plogical import storageQuota
@@ -1077,12 +1092,13 @@ class backupUtilities:
 
                                     ## First remove if already exists
 
-                                    command = 'rm -rf %s' % (path)
+                                    command = 'rm -rf %s' % shlex.quote(path)
                                     ProcessUtilities.executioner(command)
 
                                     ##
 
-                                    command = 'cp -R %s/%s-docroot %s' % (completPath, domain, path)
+                                    command = 'cp -R %s %s' % (
+                                        shlex.quote('%s/%s-docroot' % (completPath, domain)), shlex.quote(path))
                                     ProcessUtilities.executioner(command)
 
                         continue
@@ -1225,15 +1241,17 @@ class backupUtilities:
 
                     ## First remove if already exists
 
-                    command = 'rm -rf %s' % (websiteHome)
+                    command = 'rm -rf %s' % shlex.quote(websiteHome)
                     ProcessUtilities.executioner(command)
 
                     ##
                     if BackupWholeDir:
                         #command = 'cp -R %s/public_html/* %s/*' % (completPath, websiteHome)
-                        command = f'rsync -av {completPath}/public_html/ /home/{masterDomain}'
+                        command = 'rsync -av %s %s' % (shlex.quote(completPath + '/public_html/'),
+                                                       shlex.quote('/home/' + masterDomain))
                     else:
-                        command = 'cp -R %s/public_html %s' % (completPath, websiteHome)
+                        command = 'cp -R %s %s' % (shlex.quote(completPath + '/public_html'),
+                                                   shlex.quote(websiteHome))
                     ProcessUtilities.executioner(command)
 
             ## extracting email accounts
@@ -1251,8 +1269,7 @@ class backupUtilities:
 
                     ## Change permissions
 
-                    command = "chown -R vmail:vmail " + emailHome
-                    subprocess.call(shlex.split(command))
+                    subprocess.call(['chown', '-R', 'vmail:vmail', emailHome])
 
                 except:
                     pass
@@ -1265,15 +1282,15 @@ class backupUtilities:
 
                     ## First remove if already exists
 
-                    command = 'rm -rf /home/vmail/%s' % (masterDomain)
+                    command = 'rm -rf %s' % shlex.quote('/home/vmail/%s' % masterDomain)
                     ProcessUtilities.executioner(command)
 
                     ##
 
-                    command = 'cp -R %s /home/vmail/%s' % (emailsPath, masterDomain)
+                    command = 'cp -R %s %s' % (shlex.quote(emailsPath), shlex.quote('/home/vmail/%s' % masterDomain))
                     ProcessUtilities.executioner(command)
 
-                command = "chown -R vmail:vmail /home/vmail/%s" % (masterDomain)
+                command = "chown -R vmail:vmail %s" % shlex.quote('/home/vmail/%s' % masterDomain)
                 ProcessUtilities.executioner(command)
 
             ## emails extracted

@@ -228,8 +228,7 @@ class sslUtilities:
 
             ### register account for zero ssl
 
-            command = '%s --register-account -m %s' % (acmePath, adminEmail)
-            subprocess.check_output(shlex.split(command))
+            subprocess.check_output([acmePath, '--register-account', '-m', adminEmail])
 
             # if ProcessUtilities.decideDistro() == ProcessUtilities.ubuntu:
             #     acmePath = '/home/cyberpanel/.acme.sh/acme.sh'

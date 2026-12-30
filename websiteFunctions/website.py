@@ -47,6 +47,7 @@ from plogical.systemPassword import (
     create_system_password_request,
 )
 from plogical.securityUtils import generate_api_token
+from plogical.siteValues import child_folder, is_site_email
 from managePHP.phpManager import PHPManager
 from managePHP.phpConfig import existing_fpm_pool_name, fpm_pool_name, normalized_php_selection, php_selection_digits, \
     require_installed_php
@@ -2387,7 +2388,7 @@ Require valid-user
                 json_data = json.dumps(data_ret)
                 return HttpResponse(json_data)
 
-            if not validators.email(adminEmail) or adminEmail.find('--') > -1:
+            if not is_site_email(adminEmail) or not validators.email(adminEmail) or adminEmail.find('--') > -1:
                 data_ret = {'status': 0, 'createWebSiteStatus': 0, 'error_message': "Invalid email."}
                 json_data = json.dumps(data_ret)
                 return HttpResponse(json_data)
@@ -2463,8 +2464,8 @@ Require valid-user
             ## Create Configurations
 
             execPath = "/usr/local/CyberCP/bin/python " + virtualHostUtilities.cyberPanel + "/plogical/virtualHostUtilities.py"
-            execPath = execPath + " createVirtualHost --virtualHostName " + domain + \
-                       " --administratorEmail " + adminEmail + " --phpVersion " + shlex.quote(phpSelection) + \
+            execPath = execPath + " createVirtualHost --virtualHostName " + shlex.quote(domain) + \
+                       " --administratorEmail " + shlex.quote(adminEmail) + " --phpVersion " + shlex.quote(phpSelection) + \
                        " --virtualHostUser " + externalApp + " --ssl " + str(1) + " --dkimCheck " \
                        + str(1) + " --openBasedir " + ("1" if data['openBasedir'] in (1, '1', True) else "0") + \
                        ' --websiteOwner ' + shlex.quote(websiteOwner) + ' --package ' + shlex.quote(packageName) + ' --tempStatusPath ' + tempStatusPath + " --apache " + apacheBackend + " --mailDomain %s" % (
@@ -2587,12 +2588,13 @@ Require valid-user
                     path = "/home/" + masterDomain + "/" + domain
             else:
                 path = f'/home/{masterDomain}/public_html'
+            child_folder(path, masterDomain)
 
             apacheBackend = str(normalize_apache_backend(data.get('apacheBackend', 0)))
 
             execPath = "/usr/local/CyberCP/bin/python " + virtualHostUtilities.cyberPanel + "/plogical/virtualHostUtilities.py"
 
-            execPath = execPath + " createDomain --masterDomain " + masterDomain + " --virtualHostName " + domain + \
+            execPath = execPath + " createDomain --masterDomain " + shlex.quote(masterDomain) + " --virtualHostName " + shlex.quote(domain) + \
                        " --phpVersion " + shlex.quote(phpSelection) + " --ssl " + str(1) + " --dkimCheck " + str(1) \
                        + " --openBasedir " + ("1" if data['openBasedir'] in (1, '1', True) else "0") + ' --path ' + shlex.quote(path) + ' --websiteOwner ' \
                        + shlex.quote(admin.userName) + ' --tempStatusPath ' + tempStatusPath + " --apache " + apacheBackend + f' --aliasDomain {str(alias)}'
@@ -3359,6 +3361,12 @@ Require valid-user
             modifyWeb = Websites.objects.get(domain=domain)
             # Paths and the worker's command line use the stored name.
             domain = modifyWeb.domain
+
+            # The address is written into the website's configuration and its
+            # certificate commands. One that was stored earlier may stay.
+            if email != modifyWeb.adminEmail and not is_site_email(email):
+                return HttpResponse(json.dumps({'status': 0, 'saveStatus': 0,
+                    'error_message': 'No website settings were changed. Invalid email.'}))
 
             # A version other than the one the website already has must be
             # one that is installed, as on the PHP change page.

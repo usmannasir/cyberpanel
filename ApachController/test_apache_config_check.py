@@ -18,6 +18,7 @@ from managePHP import phpConfig
 from plogical.test_php_restart_marker import OLS, PHPChange, load_methods
 from plogical.test_server_switch_mail_php import method as worker_method
 from plogical import websiteAccount
+from plogical.siteValues import usable_email
 from plogical.vhostConfs import vhostConfs
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -383,7 +384,7 @@ class ApacheWorker:
                          pools_set_aside=lambda name, rpm: sorted(
                              str(path) for path in self.pools.rglob(name + checks.DISABLED_SUFFIX)))
         namespace = dict(
-            ProcessUtilities=self.process, ApacheVhost=self.vhost, vhostConfs=vhostConfs, logging=self.log,
+            ProcessUtilities=self.process, ApacheVhost=self.vhost, vhostConfs=vhostConfs, usable_email=usable_email, logging=self.log,
             apacheConfigCheck=self.checks, fpm_service_for_selection=phpConfig.fpm_service_for_selection,
             fpm_pool_name=phpConfig.fpm_pool_name, re=re, os=os,
             PHPManager=NS(getPHPString=lambda text: text.split()[1].replace('.', '')),

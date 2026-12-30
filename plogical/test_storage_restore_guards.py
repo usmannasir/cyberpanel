@@ -1,5 +1,6 @@
 """Legacy restore must refuse enrolled roots before replacing site or mail data."""
 import ast
+import shlex
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -8,6 +9,7 @@ from unittest.mock import MagicMock, patch
 from xml.etree import ElementTree
 
 from plogical import storageQuota
+from plogical.siteValues import checked_backup_metadata
 
 
 def restore_method(name, namespace):
@@ -42,6 +44,7 @@ class StorageRestoreGuardTests(unittest.TestCase):
             'tarfile': MagicMock(), 'safe_extract': MagicMock(),
             'archive_path_without_suffix': lambda name: name[:-len('.tar.gz')],
             'ElementTree': SimpleNamespace(parse=lambda unused: self.metadata),
+            'shlex': shlex, 'checked_backup_metadata': checked_backup_metadata,
         }
 
     def test_cloud_and_s3_refuse_before_extraction_or_download(self):

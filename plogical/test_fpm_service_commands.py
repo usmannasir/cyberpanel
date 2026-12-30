@@ -14,6 +14,7 @@ from ApachController import apacheConfigCheck
 from managePHP import phpConfig
 from managePHP.test_php_selection import NOT_A_SELECTION, OFFERED
 from plogical.test_php_restart_marker import OLS, PHPChange, load_methods
+from plogical.siteValues import usable_email
 from plogical.vhostConfs import vhostConfs
 
 # A selection the old code turned into two unit names and an option.
@@ -46,7 +47,7 @@ class ApacheVhostLoader:
                          pools_set_aside=mock.Mock(return_value=[]))
         namespace = dict(
             ProcessUtilities=self.process, ApacheVhost=self.vhost, vhostConfs=vhostConfs, logging=mock.Mock(),
-            apacheConfigCheck=self.checks,
+            apacheConfigCheck=self.checks, usable_email=usable_email,
             fpm_service_for_selection=phpConfig.fpm_service_for_selection,
             fpm_pool_name=phpConfig.fpm_pool_name, re=re,
             PHPManager=NS(getPHPString=lambda text: text.split()[1].replace('.', '')),

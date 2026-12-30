@@ -7321,6 +7321,8 @@ pm.max_spare_servers = 3
             
             # Import required modules
             from websiteFunctions.models import Websites
+            from ApachController import proxyHtaccess
+            import pwd
             import re
             
             # Fix 1: Update Apache proxy configurations for domains actually using Apache
@@ -7439,75 +7441,24 @@ pm.max_spare_servers = 3
             # Only process domains that we confirmed are using Apache
             for domain in apache_domains:
                 try:
-                    htaccess_path = f'/home/{domain}/public_html/.htaccess'
-                    
-                    # Check if .htaccess exists
-                    if os.path.exists(htaccess_path):
-                        with open(htaccess_path, 'r') as f:
-                            htaccess_content = f.read()
-                        
-                        # Check if it's an Apache proxy configuration (case insensitive)
-                        if 'apachebackend' in htaccess_content.lower():
-                            # Check if it has proper HTTP/HTTPS handling
-                            needs_update = False
-                            
-                            # Check for old style single rule
-                            if 'REWRITERULE ^(.*)$ HTTP://apachebackend/$1 [P]' in htaccess_content:
-                                needs_update = True
-                            # Check if missing HTTPS conditions
-                            elif 'RewriteCond %{HTTPS} off' not in htaccess_content or 'proxyApacheBackendSSL' not in htaccess_content:
-                                needs_update = True
-                            
-                            if needs_update:
-                                # Create proper .htaccess with both HTTP and HTTPS handling
-                                new_htaccess = '''RewriteEngine On
+                    # Everything in that folder is the website's own: only the
+                    # website the panel knows, and nothing through a link.
+                    website = Websites.objects.get(domain=domain)
+                    account = pwd.getpwnam(website.externalApp)
+                    if account.pw_uid == 0:
+                        raise ValueError('the website has no account of its own')
+                    if not os.path.exists(f'/home/{website.domain}/public_html'):
+                        print(f"Warning: public_html not found for domain: {domain}")
+                        continue
 
-# HTTP to backend
-RewriteCond %{HTTPS} off
-RewriteRule ^(.*)$ http://apachebackend/$1 [P,L]
+                    outcome = proxyHtaccess.repair(f'/home/{website.domain}', account.pw_uid, account.pw_gid)
+                    if outcome == 'fixed':
+                        htaccess_fixed += 1
+                        print(f"Fixed .htaccess for: {domain}")
+                    elif outcome == 'created':
+                        htaccess_created += 1
+                        print(f"Created .htaccess for: {domain}")
 
-# HTTPS to SSL backend  
-RewriteCond %{HTTPS} on
-RewriteRule ^(.*)$ https://proxyApacheBackendSSL/$1 [P,L]
-'''
-                                with open(htaccess_path, 'w') as f:
-                                    f.write(new_htaccess)
-                                htaccess_fixed += 1
-                                print(f"Fixed .htaccess for: {domain}")
-                    else:
-                        # .htaccess doesn't exist - this domain might be missing it!
-                        # Create the proper .htaccess file
-                        print(f"Creating missing .htaccess for Apache domain: {domain}")
-                        
-                        # Ensure public_html exists
-                        public_html_path = f'/home/{domain}/public_html'
-                        if os.path.exists(public_html_path):
-                            new_htaccess = '''RewriteEngine On
-
-# HTTP to backend
-RewriteCond %{HTTPS} off
-RewriteRule ^(.*)$ http://apachebackend/$1 [P,L]
-
-# HTTPS to SSL backend  
-RewriteCond %{HTTPS} on
-RewriteRule ^(.*)$ https://proxyApacheBackendSSL/$1 [P,L]
-'''
-                            with open(htaccess_path, 'w') as f:
-                                f.write(new_htaccess)
-                            
-                            # Set proper permissions
-                            try:
-                                website = Websites.objects.get(domain=domain)
-                                command = f'chown {website.externalApp}:{website.externalApp} {htaccess_path}'
-                                Upgrade.executioner(command, command, 0, True)
-                            except:
-                                pass
-                            
-                            htaccess_created += 1
-                            print(f"Created .htaccess for: {domain}")
-                        else:
-                            print(f"Warning: public_html not found for domain: {domain}")
-                            
                 except Exception as e:
                     print(f"Error updating .htaccess for {domain}: {str(e)}")
             
