@@ -5,6 +5,7 @@ sys.path.append('/usr/local/CyberCP')
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "CyberCP.settings")
 django.setup()
 from random import randint
+from plogical.statusUtilities import status_number
 from plogical.processUtilities import ProcessUtilities
 from dns.models import Supermasters
 from manageServices.models import SlaveServers
@@ -47,7 +48,7 @@ class ServiceManager:
             ipsString = ipsString.rstrip(', ')
             ipStringNoSubnet = ipStringNoSubnet.rstrip(', ')
 
-            tempPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+            tempPath = "/home/cyberpanel/" + status_number()
             writeToFile = open(tempPath, 'w')
 
             for items in data:
@@ -94,7 +95,7 @@ class ServiceManager:
 
                 counter = 0
 
-                tempPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+                tempPath = "/home/cyberpanel/" + status_number()
                 writeToFile = open(tempPath, 'w')
 
                 for items in data:

@@ -65,7 +65,7 @@ def load_cloud():
         **services, '__builtins__': {**vars(builtins), '__import__': inert_import},
         'wraps': wraps, 'json': json, 're': re, 'HttpResponse': Response,
         'JsonResponse': lambda data: Response(json.dumps(data)),
-        'redirect': mock.Mock(), 'open': output_file, 'randint': lambda a, b: a,
+        'redirect': mock.Mock(), 'open': output_file, 'randint': lambda a, b: a, 'status_number': lambda: '1000',
         'virtualHostUtilities': SimpleNamespace(cyberPanel='/inert/CyberCP'),
         'api_token_matches': mock.Mock(return_value=True),
         'api_two_factor_matches': mock.Mock(return_value=True),

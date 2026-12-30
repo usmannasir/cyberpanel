@@ -29,11 +29,16 @@ _ARCHIVE_NAME = re.compile(r'[^/\x00-\x1f\x7f]{1,255}')
 _TRANSFER_ID = re.compile(r'[0-9]{1,12}')
 
 
+def status_number():
+    """The name of a new status file: nobody can guess the one of another job."""
+    return str(secrets.randbits(128))
+
+
 def create_status_file(directory='/home/cyberpanel'):
     # Four-digit random names can reuse an old root-owned success file, or
     # collide with another active worker. Reserve each path before launch.
     while True:
-        path = os.path.join(directory, str(secrets.randbits(128)))
+        path = os.path.join(directory, status_number())
         try:
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         except FileExistsError:

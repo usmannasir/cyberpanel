@@ -110,7 +110,7 @@ class Harness(unittest.TestCase):
             ACLManager=mock.Mock(), ProcessUtilities=self.process, logging=self.log, os=os, time=mock.Mock(),
             shlex=shlex, wpplugins=mock.Mock(), randomPassword=NS(generate_pass=lambda length=14: 'P' * length),
             installUtilities=self.web_server, run_as_site_user=self.run_as_site_user,
-            stored_php_selection=stored_php_selection, randint=lambda low, high: low,
+            stored_php_selection=stored_php_selection, randint=lambda low, high: low, status_number=lambda: '1000',
             is_job_folder=is_job_folder)
         for name in ('build_directory_listing_command', 'build_entry_removal_command', 'change_php_succeeded',
                      'current_wordpress_version', 'directory_entry_names', 'entries_added_since',

@@ -5,6 +5,7 @@ import django
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "CyberCP.settings")
 django.setup()
 import threading as multi
+from plogical.statusUtilities import status_number
 from plogical.processUtilities import ProcessUtilities
 import time
 from .models import IncJob, JobSnapshots
@@ -154,7 +155,7 @@ class IncJobs(multi.Thread):
 
             ## /home/example.com/backup/backup-example-06-50-03-Thu-Feb-2018/meta.xml -- metaPath
 
-            metaPath = '/home/cyberpanel/%s' % (str(randint(1000, 9999)))
+            metaPath = '/home/cyberpanel/%s' % (status_number())
 
             xmlpretty = prettify(metaFileXML)
             metaFile = open(metaPath, 'w')

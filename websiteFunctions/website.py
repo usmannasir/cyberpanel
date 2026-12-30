@@ -6,6 +6,7 @@ import sys
 import django
 
 from databases.models import Databases
+from plogical.statusUtilities import status_number
 from plogical.DockerSites import Docker_Sites, DOCKER_APPS, n8n_password_problem
 from plogical.httpProc import httpProc
 
@@ -1325,7 +1326,7 @@ class WebsiteManager:
             extraArgs['adminID'] = admin.pk
             extraArgs['statgingID'] = statgingID
             extraArgs['WPid'] = WPManagerID
-            extraArgs['tempStatusPath'] = "/home/cyberpanel/" + str(randint(1000, 9999))
+            extraArgs['tempStatusPath'] = "/home/cyberpanel/" + status_number()
 
             background = ApplicationInstaller('DeploytoProduction', extraArgs)
             background.start()
@@ -1362,7 +1363,7 @@ class WebsiteManager:
             extraArgs['adminID'] = admin.pk
             extraArgs['WPid'] = WPManagerID
             extraArgs['Backuptype'] = Backuptype
-            extraArgs['tempStatusPath'] = "/home/cyberpanel/" + str(randint(1000, 9999))
+            extraArgs['tempStatusPath'] = "/home/cyberpanel/" + status_number()
 
             background = ApplicationInstaller('WPCreateBackup', extraArgs)
             background.start()
@@ -1418,7 +1419,7 @@ class WebsiteManager:
             extraArgs['Domain'] = Domain
             extraArgs['path'] = restore_path
             extraArgs['home'] = restore_home
-            extraArgs['tempStatusPath'] = "/home/cyberpanel/" + str(randint(1000, 9999))
+            extraArgs['tempStatusPath'] = "/home/cyberpanel/" + status_number()
 
             background = ApplicationInstaller('RestoreWPbackupNow', extraArgs)
             background.start()
@@ -2103,7 +2104,7 @@ class WebsiteManager:
             extraArgs['StagingDomain'] = data['StagingDomain']
             extraArgs['StagingName'] = data['StagingName']
             extraArgs['WPid'] = data['WPid']
-            extraArgs['tempStatusPath'] = "/home/cyberpanel/" + str(randint(1000, 9999))
+            extraArgs['tempStatusPath'] = "/home/cyberpanel/" + status_number()
 
             wpsite = WPSites.objects.get(pk=data['WPid'])
 
@@ -2189,7 +2190,7 @@ class WebsiteManager:
                 vhostPassDir = f'/home/{vhostName}'
                 path = f'{vhostPassDir}/{siteId}'
                 if value:
-                    tempPath = f'/home/cyberpanel/{str(randint(1000, 9999))}'
+                    tempPath = f'/home/cyberpanel/{status_number()}'
                     os.makedirs(tempPath)
                     htpasswd = f'{tempPath}/.htpasswd'
                     htaccess = f'{tempPath}/.htaccess'
@@ -2308,7 +2309,7 @@ Require valid-user
                     extraArgs['home'] = '1'
             except:
                 pass
-            extraArgs['tempStatusPath'] = "/home/cyberpanel/" + str(randint(1000, 9999))
+            extraArgs['tempStatusPath'] = "/home/cyberpanel/" + status_number()
 
             background = ApplicationInstaller('wordpressInstallNew', extraArgs)
             background.start()
@@ -2538,7 +2539,7 @@ Require valid-user
                 # keeps its master's version.
                 require_installed_php(phpSelection)
 
-            tempStatusPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+            tempStatusPath = "/home/cyberpanel/" + status_number()
 
             if not validators.domain(domain):
                 data_ret = {'status': 0, 'createWebSiteStatus': 0, 'error_message': "Invalid domain."}
@@ -3878,7 +3879,7 @@ Require valid-user
 
             mailUtilities.checkHome()
 
-            tempPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+            tempPath = "/home/cyberpanel/" + status_number()
 
             vhost = open(tempPath, "w")
 
@@ -4021,12 +4022,12 @@ Require valid-user
 
         ## writing data temporary to file
 
-        tempKeyPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+        tempKeyPath = "/home/cyberpanel/" + status_number()
         vhost = open(tempKeyPath, "w")
         vhost.write(key)
         vhost.close()
 
-        tempCertPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+        tempCertPath = "/home/cyberpanel/" + status_number()
         vhost = open(tempCertPath, "w")
         vhost.write(cert)
         vhost.close()
@@ -4823,7 +4824,7 @@ Require valid-user
             extraArgs['domain'] = data['domain']
             extraArgs['home'] = data['home']
             extraArgs['siteName'] = data['siteName']
-            extraArgs['tempStatusPath'] = "/home/cyberpanel/" + str(randint(1000, 9999))
+            extraArgs['tempStatusPath'] = "/home/cyberpanel/" + status_number()
 
             mailUtilities.checkHome()
 
@@ -4989,7 +4990,7 @@ StrictHostKeyChecking no
             extraArgs['username'] = data['username']
             extraArgs['reponame'] = data['reponame']
             extraArgs['branch'] = data['branch']
-            extraArgs['tempStatusPath'] = "/home/cyberpanel/" + str(randint(1000, 9999))
+            extraArgs['tempStatusPath'] = "/home/cyberpanel/" + status_number()
             extraArgs['defaultProvider'] = data['defaultProvider']
 
             background = ApplicationInstaller('git', extraArgs)
@@ -5145,7 +5146,7 @@ StrictHostKeyChecking no
             extraArgs['email'] = data['email']
             extraArgs['password'] = data['passwordByPass']
             extraArgs['sampleData'] = data['sampleData']
-            extraArgs['tempStatusPath'] = "/home/cyberpanel/" + str(randint(1000, 9999))
+            extraArgs['tempStatusPath'] = "/home/cyberpanel/" + status_number()
 
             if data['home'] == '0':
                 extraArgs['path'] = data['path']
@@ -5630,7 +5631,7 @@ StrictHostKeyChecking no
             if first_setup_error is not None:
                 return first_setup_error
 
-        tempStatusPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+        tempStatusPath = "/home/cyberpanel/" + status_number()
         execPath = "/usr/local/CyberCP/bin/python " + virtualHostUtilities.cyberPanel + "/plogical/virtualHostUtilities.py"
         execPath = execPath + " switchServer --phpVersion " + shlex.quote(phpVersion) + " --server " + shlex.quote(str(
             server)) + " --virtualHostName " + shlex.quote(domainName) + " --tempStatusPath " + tempStatusPath
@@ -7066,7 +7067,7 @@ StrictHostKeyChecking no
             self.folder = data['folder']
             self.gitIgnoreContent = data['gitIgnoreContent']
 
-            tempPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+            tempPath = "/home/cyberpanel/" + status_number()
 
             if ACLManager.checkOwnership(self.domain, admin, currentACL) == 1:
                 pass
@@ -7741,7 +7742,7 @@ StrictHostKeyChecking no
 
         mailUtilities.checkHome()
 
-        tempPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+        tempPath = "/home/cyberpanel/" + status_number()
 
         vhost = open(tempPath, "w")
 
@@ -8119,7 +8120,7 @@ StrictHostKeyChecking no
                 final_json = json.dumps(final_dic)
                 return HttpResponse(final_json)
 
-            tempStatusPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+            tempStatusPath = "/home/cyberpanel/" + status_number()
             data = {}
 
             data['JobID'] = tempStatusPath

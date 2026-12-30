@@ -124,7 +124,7 @@ class ChildJsonRestoreTests(unittest.TestCase):
         instance = SimpleNamespace(website=SimpleNamespace(domain='parent.test', admin=SimpleNamespace(userName='owner')),
                                    extraArgs={'tempStatusPath': '/tmp/test-status'})
         ns = {'self': instance, 'childDomains': [metadata], 'ChildDomains': children,
-              'logging': MagicMock(), 'virtualHostUtilities': worker, 'randint': lambda *args: 1234,
+              'logging': MagicMock(), 'virtualHostUtilities': worker, 'randint': lambda *args: 1234, 'status_number': lambda: '1234',
               'normalized_php_selection': normalized_php_selection, 'stored_php_selection': stored_php_selection}
         exec(compile(ast.Module(body=[loop], type_ignores=[]), method_name, 'exec'), ns)
         return worker

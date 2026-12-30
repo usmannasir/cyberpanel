@@ -2,10 +2,10 @@
 
 
 from django.shortcuts import render, redirect, HttpResponse
+from plogical.statusUtilities import status_number
 from plogical.acl import ACLManager
 from plogical.CyberCPLogFileWriter import CyberCPLogFileWriter as logging
 from loginSystem.views import loadLoginPage
-from random import randint
 import os
 
 from plogical.httpProc import httpProc
@@ -20,7 +20,7 @@ import plogical.randomPassword
 def terminal(request):
     password = plogical.randomPassword.generate_pass()
 
-    verifyPath = "/home/cyberpanel/" + str(randint(100000, 999999))
+    verifyPath = "/home/cyberpanel/" + status_number()
     writeToFile = open(verifyPath, 'w')
     writeToFile.write(password)
     writeToFile.close()

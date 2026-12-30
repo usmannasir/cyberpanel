@@ -10,6 +10,7 @@ try:
     django.setup()
 except:
     pass
+from plogical.statusUtilities import status_number
 from plogical import CyberCPLogFileWriter as logging
 import subprocess
 import shlex
@@ -1052,7 +1053,7 @@ password=%s
 
             ## Temp
 
-            tempPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+            tempPath = "/home/cyberpanel/" + status_number()
             writeToFile = open(tempPath, 'w')
             writeToFile.write(data['suggestedContent'])
             writeToFile.close()

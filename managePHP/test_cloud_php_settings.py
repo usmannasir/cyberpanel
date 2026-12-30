@@ -33,7 +33,7 @@ class CloudPHPSettingsTests(unittest.TestCase):
         namespace = dict(
             PHPManager=self.manager, ProcessUtilities=self.process, json=json, re=re, shlex=shlex, os=os,
             tempfile=NS(mkstemp=self.mkstemp), HttpResponse=lambda text: NS(content=text),
-            open=self.no_file_by_name, randint=lambda lower, upper: lower,
+            open=self.no_file_by_name, randint=lambda lower, upper: lower, status_number=lambda: '1000',
             matches_directive=phpConfig.matches_directive,
             apply_basic_php_settings=phpConfig.apply_basic_php_settings,
             checked_basic_php_settings=phpConfig.checked_basic_php_settings)

@@ -7,6 +7,7 @@ from django.http import HttpResponse
 
 from loginSystem.models import Administrator
 from mailServer.models import Domains, EUsers
+from plogical.statusUtilities import status_number
 from plogical.applicationInstaller import ApplicationInstaller
 from websiteFunctions.models import Websites
 from loginSystem.views import loadLoginPage
@@ -942,7 +943,7 @@ def saveSpamAssassinConfigurations(request):
 
                 ## writing data temporary to file
 
-                tempConfigPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+                tempConfigPath = "/home/cyberpanel/" + status_number()
 
                 confPath = open(tempConfigPath, "w")
 

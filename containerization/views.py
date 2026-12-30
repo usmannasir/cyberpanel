@@ -8,6 +8,7 @@ import json
 from websiteFunctions.models import Websites
 from .models import ContainerLimits
 from random import randint
+from plogical.statusUtilities import status_number
 from plogical.processUtilities import ProcessUtilities
 import os
 import subprocess
@@ -77,7 +78,7 @@ def fetchWebsiteLimits(request):
         try:
             websiteLimits = ContainerLimits.objects.get(owner=website)
         except:
-            confPathTemp = "/home/cyberpanel/" + str(randint(1000, 9999))
+            confPathTemp = "/home/cyberpanel/" + status_number()
             confPath = '/etc/cgconfig.d/' + domain
             count = ContainerLimits.objects.all().count() + 1
             hexValue = ContainerManager.fetchHexValue(count)
@@ -172,7 +173,7 @@ def saveWebsiteLimits(request):
         if enforce == True:
             if websiteLimits.enforce == 0:
 
-                cgrulesTemp = "/home/cyberpanel/" + str(randint(1000, 9999))
+                cgrulesTemp = "/home/cyberpanel/" + status_number()
                 cgrules = '/etc/cgrules.conf'
                 enforceString = '{}  cpu,memory,blkio,net_cls  {}/\n'.format(website.externalApp, website.externalApp)
 
@@ -198,7 +199,7 @@ def saveWebsiteLimits(request):
 
             ## Main Conf File
 
-            confPathTemp = "/home/cyberpanel/" + str(randint(1000, 9999))
+            confPathTemp = "/home/cyberpanel/" + status_number()
             confPath = '/etc/cgconfig.d/' + domain
             cfs_quota_us = multiprocessing.cpu_count() * 1000
             finalContent = ContainerManager.prepConf(website.externalApp, str(cpuPers * cfs_quota_us), str(100000),
@@ -230,7 +231,7 @@ def saveWebsiteLimits(request):
         else:
             websiteLimits.enforce = 0
 
-            cgrulesTemp = "/home/cyberpanel/" + str(randint(1000, 9999))
+            cgrulesTemp = "/home/cyberpanel/" + status_number()
             cgrules = '/etc/cgrules.conf'
 
             cgrulesData = ProcessUtilities.outputExecutioner('sudo cat /etc/cgrules.conf').splitlines()

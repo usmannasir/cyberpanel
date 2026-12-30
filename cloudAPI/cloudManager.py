@@ -15,6 +15,7 @@ from loginSystem.models import Administrator
 from mailServer.mailserverManager import MailServerManager
 from manageSSL.views import issueSSL, obtainHostNameSSL, obtainMailServerSSL
 from packages.packagesManager import PackagesManager
+from plogical.statusUtilities import status_number
 from plogical.mysqlUtilities import mysqlUtilities
 from plogical.virtualHostUtilities import virtualHostUtilities
 from websiteFunctions.website import WebsiteManager
@@ -855,7 +856,7 @@ class CloudManager:
     def setupManager(self, request):
         try:
             request.session['userID'] = self.admin.pk
-            tempStatusPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+            tempStatusPath = "/home/cyberpanel/" + status_number()
             self.data['tempStatusPath'] = tempStatusPath
 
             ham = HAManager(request, self.data, 'setupNode')
@@ -1519,7 +1520,7 @@ class CloudManager:
     def RunServerLevelEmailChecks(self):
         try:
 
-            tempStatusPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+            tempStatusPath = "/home/cyberpanel/" + status_number()
             remove_stale_private_token_files(EMAIL_REPORT_DIRECTORY, 86400)
             reportToken, reportFile = create_private_token_file(EMAIL_REPORT_DIRECTORY)
 
@@ -1560,7 +1561,7 @@ class CloudManager:
     def ResetEmailConfigurations(self):
         try:
 
-            tempStatusPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+            tempStatusPath = "/home/cyberpanel/" + status_number()
 
             writeToFile = open(tempStatusPath, 'w')
             writeToFile.write('Starting..,0')
@@ -1640,7 +1641,7 @@ class CloudManager:
     def ResetFTPConfigurations(self):
         try:
 
-            tempStatusPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+            tempStatusPath = "/home/cyberpanel/" + status_number()
 
             writeToFile = open(tempStatusPath, 'w')
             writeToFile.write('Starting..,0')
@@ -1679,7 +1680,7 @@ class CloudManager:
     def ResetDNSConfigurations(self):
         try:
 
-            tempStatusPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+            tempStatusPath = "/home/cyberpanel/" + status_number()
 
             writeToFile = open(tempStatusPath, 'w')
             writeToFile.write('Starting..,0')
@@ -1700,7 +1701,7 @@ class CloudManager:
     def SubmitCloudBackup(self):
         try:
 
-            tempStatusPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+            tempStatusPath = "/home/cyberpanel/" + status_number()
 
             writeToFile = open(tempStatusPath, 'w')
             writeToFile.write('Starting..,0')
@@ -1853,7 +1854,7 @@ class CloudManager:
     def SubmitCloudBackupRestore(self):
         try:
 
-            tempStatusPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+            tempStatusPath = "/home/cyberpanel/" + status_number()
 
             writeToFile = open(tempStatusPath, 'w')
             writeToFile.write('Starting..,0')
@@ -1979,7 +1980,7 @@ class CloudManager:
     def SubmitS3BackupRestore(self):
         try:
 
-            tempStatusPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+            tempStatusPath = "/home/cyberpanel/" + status_number()
 
             writeToFile = open(tempStatusPath, 'w')
             writeToFile.write('Starting..,0')
@@ -2001,7 +2002,7 @@ class CloudManager:
     def DeployWordPress(self):
         try:
 
-            tempStatusPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+            tempStatusPath = "/home/cyberpanel/" + status_number()
 
             writeToFile = open(tempStatusPath, 'w')
             writeToFile.write('Starting..,0')
@@ -3144,7 +3145,7 @@ class CloudManager:
                 return self.ajaxPre(0, 'Invalid domain name format')
 
             # Create status file path
-            tempStatusPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+            tempStatusPath = "/home/cyberpanel/" + status_number()
 
             # Prepare website data
             website_data = {
@@ -4545,7 +4546,7 @@ To manage n8n:
 
             # Prepare temp status path
             from random import randint
-            tempStatusPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+            tempStatusPath = "/home/cyberpanel/" + status_number()
 
             # Prepare data structure exactly like working submitDockerSiteCreation
             docker_data = {

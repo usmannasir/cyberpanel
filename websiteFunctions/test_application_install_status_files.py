@@ -67,7 +67,7 @@ class LaunchMixin:
             'select_wordpress_version': lambda offers: offers[0]['current'],
             # Every caller of randint draws the same number, as two workers
             # sharing one random state do.
-            'randint': lambda low, high: 1234,
+            'randint': lambda low, high: 1234, 'status_number': lambda: '1234',
         }
         exec(compile(module, str(WEBSITE), 'exec'), env)
         reserved = ModuleType('plogical.statusUtilities')

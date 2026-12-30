@@ -134,7 +134,7 @@ class BackupListTests(unittest.TestCase):
 
         from xml.etree.ElementTree import Element, SubElement
         namespace = dict(os=mock.Mock(), Element=Element, SubElement=SubElement, ElementTree=ElementTree,
-                         minidom=minidom, randint=lambda low, high: 4321, open=Recorder,
+                         minidom=minidom, randint=lambda low, high: 4321, status_number=lambda: '4321', open=Recorder,
                          logging=mock.MagicMock(), ProcessUtilities=mock.Mock(), DNS=mock.Mock(),
                          eDomains=mock.MagicMock(), backupUtilities=mock.Mock(),
                          build_dns_records_xml=lambda rows: Element('dnsrecords'),

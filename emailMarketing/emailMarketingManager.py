@@ -1,4 +1,5 @@
 from django.shortcuts import render, HttpResponse, redirect
+from plogical.statusUtilities import status_number
 from plogical.acl import ACLManager
 from loginSystem.views import loadLoginPage
 import json
@@ -127,7 +128,7 @@ class EmailMarketingManager:
             extraArgs['domain'] = data['domain']
             extraArgs['path'] = data['path']
             extraArgs['listName'] = data['listName'].replace(' ', '')
-            extraArgs['tempStatusPath'] = "/home/cyberpanel/" + str(randint(1000, 9999))
+            extraArgs['tempStatusPath'] = "/home/cyberpanel/" + status_number()
 
             userID = self.request.session['userID']
             currentACL = ACLManager.loadedACL(userID)

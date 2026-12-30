@@ -19,6 +19,7 @@ from random import randint
 
 django.setup()
 import argparse
+from plogical.statusUtilities import status_number
 from plogical import installUtilities
 from plogical import sslUtilities
 from multiprocessing import Process
@@ -555,7 +556,7 @@ class virtualHostUtilities:
             phpVersion = virtualHostUtilities.installedMailPHPVersion(virtualHostName)
             result = virtualHostUtilities.createDomain(virtualHostName, childDomain, phpVersion, childPath, 1, 0, 0,
                                                        admin.userName, 0,
-                                                       "/home/cyberpanel/" + str(randint(1000, 9999)))
+                                                       "/home/cyberpanel/" + status_number())
 
             if result[0] == 0:
                 sslUtilities.issueSSLForDomain(childDomain, admin.email, childPath)

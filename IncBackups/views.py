@@ -11,6 +11,7 @@ from django.shortcuts import HttpResponse, redirect
 from backup.backupManager import BackupManager
 from loginSystem.models import Administrator
 from loginSystem.views import loadLoginPage
+from plogical.statusUtilities import status_number
 from plogical.Backupsv2 import CPBackupsV2
 from plogical.CyberCPLogFileWriter import CyberCPLogFileWriter as logging
 from plogical.acl import ACLManager
@@ -405,7 +406,7 @@ def submit_backup_creation(request):
                                      'error_message': "Select one of the listed backup destinations."})
             return HttpResponse(final_json)
 
-        temp_path = Path("/home/cyberpanel/") / str(randint(1000, 9999))
+        temp_path = Path("/home/cyberpanel/") / status_number()
 
         extra_args = {}
         extra_args['website'] = backup_domain
@@ -602,7 +603,7 @@ def restore_point(request):
                                      'error_message': "Select one of the listed backup destinations."})
             return HttpResponse(final_json)
 
-        temp_path = Path("/home/cyberpanel/") / str(randint(1000, 9999))
+        temp_path = Path("/home/cyberpanel/") / status_number()
 
         if data['reconstruct'] == 'remote':
             extraArgs = {}

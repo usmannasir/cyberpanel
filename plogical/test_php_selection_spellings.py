@@ -102,7 +102,7 @@ class BackupRestoreTests(unittest.TestCase):
                       extraArgs={'tempStatusPath': '/tmp/test-status'})
         namespace = {'self': instance, 'ChildDomains': children, 'logging': mock.MagicMock(),
                      'childDomains': [{'domain': 'child.test', 'path': '/home/parent.test/child', 'php': php}],
-                     'virtualHostUtilities': worker, 'randint': lambda *args: 1234,
+                     'virtualHostUtilities': worker, 'randint': lambda *args: 1234, 'status_number': lambda: '1234',
                      'normalized_php_selection': normalized_php_selection, 'stored_php_selection': stored_php_selection}
         exec(compile(ast.Module(body=[loop], type_ignores=[]), method_name, 'exec'), namespace)
         return worker

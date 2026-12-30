@@ -7,6 +7,7 @@ import shlex
 from django.shortcuts import redirect
 from django.http import HttpResponse
 from loginSystem.models import Administrator
+from plogical.statusUtilities import status_number
 from plogical.virtualHostUtilities import virtualHostUtilities
 from plogical import hashPassword
 from loginSystem.signInLimits import TooManyAttempts, password_is_right
@@ -530,7 +531,7 @@ def remoteTransfer(request):
             dir = str(randint(1000, 9999))
 
             mailUtilities.checkHome()
-            path = "/home/cyberpanel/accounts-" + str(randint(1000, 9999))
+            path = "/home/cyberpanel/accounts-" + status_number()
             writeToFile = open(path, 'w')
 
             for items in accountsToTransfer:

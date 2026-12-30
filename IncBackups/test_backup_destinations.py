@@ -88,7 +88,7 @@ class RequestTestCase(StoredDestinations):
             '_get_user_acl', '_single_name', '_whole_number', 'add_destination', 'fetch_current_backups',
             'submit_backup_creation', 'restore_point'), dict(
             json=json, shlex=shlex, stat=stat, time=SimpleNamespace(sleep=lambda seconds: None), Path=Path,
-            randint=lambda low, high: 4321, HttpResponse=lambda content: content, ACLManager=self.acl,
+            randint=lambda low, high: 4321, status_number=lambda: '4321', HttpResponse=lambda content: content, ACLManager=self.acl,
             Administrator=mock.Mock(), IncJobs=self.jobs, JobSnapshots=self.snapshots, Websites=mock.Mock(),
             IncBackupProvider=IncBackupProvider, IncBackupPath=self.paths, pu=self.root,
             vhu=SimpleNamespace(cyberPanel='/usr/local/CyberCP'), is_offered=destinations.is_offered,
