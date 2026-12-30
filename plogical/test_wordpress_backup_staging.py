@@ -204,7 +204,7 @@ class BackupJobTests(unittest.TestCase):
             WPSites=NS(objects=NS(get=lambda pk: site)), Administrator=NS(objects=NS(get=lambda pk: NS(pk=1))),
             WPSitesBackup=self.backups,
             ACLManager=NS(CreateSecureDir=lambda: None), ProcessUtilities=process, logging=log, secrets=secrets,
-            shlex=shlex, time=time, json=json, randint=lambda low, high: low, is_job_folder=is_job_folder,
+            shlex=shlex, time=time, json=json, randint=lambda low, high: low, status_number=lambda: '1000', is_job_folder=is_job_folder,
             os=NS(path=os.path, chmod=lambda path, mode: None), open=self.open_description, print=lambda *a: None)
         create, remove, copy = load_methods('plogical/applicationInstaller.py', 'ApplicationInstaller',
                                             ['WPCreateBackup', 'removeJobFolder', 'copyWordPressFiles'],
@@ -319,7 +319,7 @@ class BackupJobTests(unittest.TestCase):
         manager = (ROOT / 'websiteFunctions/website.py').read_text()
         start = manager.index('    def WPCreateBackup(self, userID=None, data=None):')
         method = manager[start:manager.index('    def RestoreWPbackupNow(self, userID=None, data=None):', start)]
-        self.assertIn("extraArgs['tempStatusPath'] = \"/home/cyberpanel/\" + str(randint(1000, 9999))", method)
+        self.assertIn("extraArgs['tempStatusPath'] = \"/home/cyberpanel/\" + status_number()", method)
         # The numbered file inside the folder is the backup's description, copied in for the archive.
         self.assertEqual(3, SOURCE.count('command = f"cp -R {configPath} {self.tempPath}"'))
 

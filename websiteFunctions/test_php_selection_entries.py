@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
+import plogical.statusUtilities  # loaded before setUp() swaps modules: its patch has to reach the copy in use
 from managePHP.test_php_selection import NOT_A_SELECTION, OFFERED, OLDER_SPELLINGS
 from websiteFunctions.test_apache_entitlements import child_data, website_data
 from websiteFunctions.test_wordpress_entitlements import Response, load_wordpress_manager

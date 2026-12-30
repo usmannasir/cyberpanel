@@ -8,6 +8,7 @@ sys.path.append('/usr/local/CyberCP')
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "CyberCP.settings")
 import django
 django.setup()
+from plogical.statusUtilities import status_number
 from plogical.getSystemInformation import SystemInformation
 from IncBackups.IncBackupsControl import IncJobs
 from IncBackups.jobStatus import job_end, DONE, FAILED
@@ -164,7 +165,7 @@ Automatic backup failed for %s on %s.
     def startBackup(type):
         try:
             logging.statusWriter(IncScheduler.logPath, 'Starting Incremental Backup job..', 1)
-            tempPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+            tempPath = "/home/cyberpanel/" + status_number()
             for job in BackupJob.objects.all():
                 logging.statusWriter(IncScheduler.logPath, 'Job Description:\n\n Destination: %s, Frequency: %s.\n ' % (
                     job.destination, job.frequency), 1)
@@ -1228,7 +1229,7 @@ Automatic backup failed for %s on %s.
             for items in plan.websitesinplan_set.all():
 
                 from plogical.backupUtilities import backupUtilities
-                tempStatusPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+                tempStatusPath = "/home/cyberpanel/" + status_number()
                 extraArgs = {}
                 extraArgs['domain'] = items.domain
                 extraArgs['tempStatusPath'] = tempStatusPath
@@ -1428,7 +1429,7 @@ Automatic backup failed for %s on %s.
                                 extraArgs['BackupDestination'] = config.RemoteBackupConfig.configtype
                                 extraArgs['SFTPID'] = config.RemoteBackupConfig_id
 
-                                extraArgs['tempStatusPath'] = "/home/cyberpanel/" + str(randint(1000, 9999))
+                                extraArgs['tempStatusPath'] = "/home/cyberpanel/" + status_number()
                                 background = ApplicationInstaller('WPCreateBackup', extraArgs)
                                 status, msg, backupID = background.WPCreateBackup()
                                 if status == 1:
@@ -1461,7 +1462,7 @@ Automatic backup failed for %s on %s.
                                 extraArgs['BackupDestination'] = config.RemoteBackupConfig.configtype
                                 extraArgs['SFTPID'] = config.RemoteBackupConfig_id
 
-                                extraArgs['tempStatusPath'] = "/home/cyberpanel/" + str(randint(1000, 9999))
+                                extraArgs['tempStatusPath'] = "/home/cyberpanel/" + status_number()
                                 background = ApplicationInstaller('WPCreateBackup', extraArgs)
                                 status, msg, backupID = background.WPCreateBackup()
                                 if status == 1:
@@ -1493,7 +1494,7 @@ Automatic backup failed for %s on %s.
                                 extraArgs['BackupDestination'] = "SFTP"
                                 extraArgs['SFTPID'] = config.RemoteBackupConfig_id
 
-                                extraArgs['tempStatusPath'] = "/home/cyberpanel/" + str(randint(1000, 9999))
+                                extraArgs['tempStatusPath'] = "/home/cyberpanel/" + status_number()
                                 background = ApplicationInstaller('WPCreateBackup', extraArgs)
                                 status, msg, backupID = background.WPCreateBackup()
                                 if status == 1:
@@ -1524,7 +1525,7 @@ Automatic backup failed for %s on %s.
                                 extraArgs['BackupDestination'] = "SFTP"
                                 extraArgs['SFTPID'] = config.RemoteBackupConfig_id
 
-                                extraArgs['tempStatusPath'] = "/home/cyberpanel/" + str(randint(1000, 9999))
+                                extraArgs['tempStatusPath'] = "/home/cyberpanel/" + status_number()
                                 background = ApplicationInstaller('WPCreateBackup', extraArgs)
                                 status, msg, backupID = background.WPCreateBackup()
                                 if status == 1:
@@ -1556,7 +1557,7 @@ Automatic backup failed for %s on %s.
                                 extraArgs['BackupDestination'] = "SFTP"
                                 extraArgs['SFTPID'] = config.RemoteBackupConfig_id
 
-                                extraArgs['tempStatusPath'] = "/home/cyberpanel/" + str(randint(1000, 9999))
+                                extraArgs['tempStatusPath'] = "/home/cyberpanel/" + status_number()
                                 background = ApplicationInstaller('WPCreateBackup', extraArgs)
                                 status, msg, backupID = background.WPCreateBackup()
                                 if status == 1:
@@ -1588,7 +1589,7 @@ Automatic backup failed for %s on %s.
                                 extraArgs['BackupDestination'] = "SFTP"
                                 extraArgs['SFTPID'] = config.RemoteBackupConfig_id
 
-                                extraArgs['tempStatusPath'] = "/home/cyberpanel/" + str(randint(1000, 9999))
+                                extraArgs['tempStatusPath'] = "/home/cyberpanel/" + status_number()
                                 background = ApplicationInstaller('WPCreateBackup', extraArgs)
                                 status, msg, backupID = background.WPCreateBackup()
                                 if status == 1:
@@ -1620,7 +1621,7 @@ Automatic backup failed for %s on %s.
                                 extraArgs['BackupDestination'] = "SFTP"
                                 extraArgs['SFTPID'] = config.RemoteBackupConfig_id
 
-                                extraArgs['tempStatusPath'] = "/home/cyberpanel/" + str(randint(1000, 9999))
+                                extraArgs['tempStatusPath'] = "/home/cyberpanel/" + status_number()
                                 background = ApplicationInstaller('WPCreateBackup', extraArgs)
                                 status, msg, backupID = background.WPCreateBackup()
                                 if status == 1:

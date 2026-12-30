@@ -6,6 +6,7 @@ sys.path.append('/usr/local/CyberCP')
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "CyberCP.settings")
 django.setup()
 import argparse
+from plogical.statusUtilities import status_number
 from plogical.processUtilities import ProcessUtilities
 from random import randint
 from plogical.CyberCPLogFileWriter import CyberCPLogFileWriter as logging
@@ -140,7 +141,7 @@ class cPanelImporter:
                 Cert.append(items)
 
 
-        KeyPath = '/home/cyberpanel/%s' % (str(randint(1000, 9999)))
+        KeyPath = '/home/cyberpanel/%s' % (status_number())
 
         writeToFile = open(KeyPath, 'w')
 
@@ -151,7 +152,7 @@ class cPanelImporter:
 
         ##
 
-        CertPath = '/home/cyberpanel/%s' % (str(randint(1000, 9999)))
+        CertPath = '/home/cyberpanel/%s' % (status_number())
 
         writeToFile = open(CertPath, 'w')
 
@@ -1020,7 +1021,7 @@ class cPanelImporter:
 
 
 def main():
-    LogFile = '/home/cyberpanel/%s' % (str(randint(1000, 9999)))
+    LogFile = '/home/cyberpanel/%s' % (status_number())
     message = 'Backup logs to be generated in %s' % (LogFile)
     print(message)
 

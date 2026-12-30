@@ -4,6 +4,7 @@ import os
 import time
 import csv
 import re
+from plogical.statusUtilities import status_number
 import plogical.CyberCPLogFileWriter as logging
 from .models import EmailLists, EmailsInList, EmailTemplate, EmailJobs, SMTPHosts, ValidationLog
 from plogical.backupSchedule import backupSchedule
@@ -323,7 +324,7 @@ class emailMarketing(multi.Thread):
             from email.mime.text import MIMEText
             import re
 
-            tempPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+            tempPath = "/home/cyberpanel/" + status_number()
 
             emailJob = EmailJobs(owner=emailMessage, date=time.strftime("%I-%M-%S-%a-%b-%Y"),
                                  host=self.extraArgs['host'], totalEmails=totalEmails,

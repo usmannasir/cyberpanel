@@ -24,6 +24,7 @@ try:
 except:
     pass
 
+from plogical.statusUtilities import status_number
 from plogical.processUtilities import ProcessUtilities
 from plogical.CyberCPLogFileWriter import CyberCPLogFileWriter as logging
 import argparse
@@ -421,7 +422,7 @@ class Docker_Sites(multi.Thread):
 
                 ports = f'{tcpIN},8088'
 
-                portsPath = '/home/cyberpanel/' + str(randint(1000, 9999))
+                portsPath = '/home/cyberpanel/' + status_number()
 
                 if os.path.exists(portsPath):
                     os.remove(portsPath)
@@ -439,7 +440,7 @@ class Docker_Sites(multi.Thread):
 
                 ports = f'{tcpOUT},8088'
 
-                portsPath = '/home/cyberpanel/' + str(randint(1000, 9999))
+                portsPath = '/home/cyberpanel/' + status_number()
 
                 if os.path.exists(portsPath):
                     os.remove(portsPath)

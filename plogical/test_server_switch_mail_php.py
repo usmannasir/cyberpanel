@@ -68,7 +68,7 @@ class MailPHPTests(unittest.TestCase):
         host.createDomain.return_value = (1, 'None')
         setup = method('setupAutoDiscover', dict(
             virtualHostUtilities=host, logging=Mock(), sslUtilities=Mock(),
-            os=os, randint=lambda a, b: a, ProcessUtilities=Mock()))
+            os=os, randint=lambda a, b: a, status_number=lambda: '1000', ProcessUtilities=Mock()))
         with patch('os.path.exists', return_value=False):
             setup(True, '/unused', 'example.test', SimpleNamespace(userName='admin'))
         self.assertEqual('PHP 8.4', host.createDomain.call_args.args[2])

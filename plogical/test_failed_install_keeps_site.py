@@ -79,7 +79,7 @@ class InstallerCase(unittest.TestCase):
             Databases=mock.Mock(), mysqlUtilities=self.mysql, PHPManager=php, installUtilities=mock.Mock(),
             install_folder=install_folder, is_site_email=is_site_email,
             ApacheVhost=mock.Mock(serviceName='httpd', configBasePath=self.base + '/'), secrets=mock.Mock(), hashlib=mock.Mock(),
-            randint=lambda low, high: next(self.random), run_as_site_user=lambda command, user: self.process.run(command))
+            randint=lambda low, high: next(self.random), status_number=lambda: str(next(self.random)), run_as_site_user=lambda command, user: self.process.run(command))
         loaded = load_methods('plogical/applicationInstaller.py', 'ApplicationInstaller',
                               METHODS + ['siteCommand'], self.namespace)
         members = dict(zip(METHODS, loaded))

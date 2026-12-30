@@ -24,7 +24,7 @@ def save(**changes):
     services['ContainerManager'].prepConf.return_value = 'group store1234 {}\n'
     services['ProcessUtilities'].outputExecutioner.return_value = ''
     scope = dict(services, json=json, HttpResponse=mock.Mock(), redirect=mock.Mock(), loadLoginPage=mock.Mock(),
-                 randint=lambda low, high: 4321, multiprocessing=SimpleNamespace(cpu_count=lambda: 2),
+                 randint=lambda low, high: 4321, status_number=lambda: '4321', multiprocessing=SimpleNamespace(cpu_count=lambda: 2),
                  open=mock.mock_open())
     exec(compile(ast.Module(body=[view], type_ignores=[]), 'views.py', 'exec'), scope)
     request = SimpleNamespace(session={'userID': 1}, body=json.dumps(dict(LIMITS, **changes)).encode())

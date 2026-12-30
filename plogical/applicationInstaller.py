@@ -16,6 +16,7 @@ import paramiko
 from ApachController.ApacheVhosts import ApacheVhost
 from loginSystem.models import Administrator
 from managePHP.phpManager import PHPManager
+from plogical.statusUtilities import status_number
 from plogical.acl import ACLManager
 import threading as multi
 from plogical.CyberCPLogFileWriter import CyberCPLogFileWriter as logging
@@ -1852,7 +1853,7 @@ class ApplicationInstaller(multi.Thread):
 
                 import re
                 from plogical.virtualHostUtilities import virtualHostUtilities
-                tempStatusPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+                tempStatusPath = "/home/cyberpanel/" + status_number()
                 externalApp = "".join(re.findall("[a-zA-Z]+", self.extraArgs['domain']))[:5].lower() + str(randint(1000, 9999))
 
                 keep = self.foundBeforeCreation(domain)
@@ -1876,7 +1877,7 @@ class ApplicationInstaller(multi.Thread):
 
             currentTemp = self.extraArgs['tempStatusPath']
             self.extraArgs['domainName'] = self.extraArgs['domain']
-            self.extraArgs['tempStatusPath'] = "/home/cyberpanel/" + str(randint(1000, 9999))
+            self.extraArgs['tempStatusPath'] = "/home/cyberpanel/" + status_number()
             self.extraArgs['blogTitle'] = self.extraArgs['title']
             self.extraArgs['adminUser'] = self.extraArgs['userName']
             self.extraArgs['adminPassword'] = self.extraArgs['password']
@@ -2303,7 +2304,7 @@ class ApplicationInstaller(multi.Thread):
                 pass
 
             currentTemp = self.extraArgs['tempStatusPath']
-            self.extraArgs['tempStatusPath'] = "/home/cyberpanel/" + str(randint(1000, 9999))
+            self.extraArgs['tempStatusPath'] = "/home/cyberpanel/" + status_number()
             self.extraArgs['SavedPlugins'] = SavedPlugins
             self.extraArgs['AllPluginsList'] = AllPluginsList
             self.installWordPress()
@@ -3016,7 +3017,7 @@ class ApplicationInstaller(multi.Thread):
                 ###### write into config
 
                 json_object = json.dumps(config, indent=4)
-                configPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+                configPath = "/home/cyberpanel/" + status_number()
                 file = open(configPath, "w")
                 file.write(json_object)
                 file.close()
@@ -3171,7 +3172,7 @@ class ApplicationInstaller(multi.Thread):
                 ###### write into config
 
                 json_object = json.dumps(config, indent=4)
-                configPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+                configPath = "/home/cyberpanel/" + status_number()
                 file = open(configPath, "w")
                 file.write(json_object)
                 file.close()
@@ -3320,7 +3321,7 @@ class ApplicationInstaller(multi.Thread):
                 # ProcessUtilities.executioner(command)
                 ###### write into config
                 json_object = json.dumps(config, indent=4)
-                configPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+                configPath = "/home/cyberpanel/" + status_number()
                 file = open(configPath, "w")
                 file.write(json_object)
                 file.close()

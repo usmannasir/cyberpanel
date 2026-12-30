@@ -8,6 +8,7 @@ from io import StringIO
 import django
 import paramiko
 
+from plogical.statusUtilities import status_number
 from plogical.applicationInstaller import ApplicationInstaller
 from plogical.httpProc import httpProc
 
@@ -1151,7 +1152,7 @@ class BackupManager:
 
             command = "cat " + path
             output = ProcessUtilities.outputExecutioner(command).split('\n')
-            tempCronPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+            tempCronPath = "/home/cyberpanel/" + status_number()
 
             writeToFile = open(tempCronPath, 'w')
 
@@ -2619,7 +2620,7 @@ class BackupManager:
             extraArgs['folder'] = folder
             extraArgs['backupfile'] = backupfile
             extraArgs['userID'] = userID
-            extraArgs['tempStatusPath'] = "/home/cyberpanel/" + str(randint(1000, 9999))
+            extraArgs['tempStatusPath'] = "/home/cyberpanel/" + status_number()
 
             statusFile = open(extraArgs['tempStatusPath'], 'w')
             statusFile.writelines("Restore started..")

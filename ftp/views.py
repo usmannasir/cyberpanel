@@ -5,6 +5,7 @@ from random import randint
 
 from django.shortcuts import redirect, HttpResponse
 
+from plogical.statusUtilities import status_number
 from plogical.acl import ACLManager
 from plogical.httpProc import httpProc
 from plogical.processUtilities import ProcessUtilities
@@ -124,7 +125,7 @@ def resetftpnow(request):
             return ACLManager.loadErrorJson('FilemanagerAdmin', 0)
 
         data = json.loads(request.body)
-        tempStatusPath = "/home/cyberpanel/" + str(randint(1000, 9999))
+        tempStatusPath = "/home/cyberpanel/" + status_number()
 
         execPath = f"/usr/local/CyberCP/bin/python /usr/local/CyberCP/ftp/ftpManager.py ResetFTPConfigurations --tempStatusPath {tempStatusPath}"
 

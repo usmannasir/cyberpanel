@@ -39,7 +39,7 @@ def load_views(names, **extra):
         lambda key='error', value=0: HttpResponse(json.dumps({key: value, 'error_message': 'ACL denied'}))
     services['os'].path.exists.return_value = False
     namespace = dict(services, json=json, re=re, shlex=shlex, HttpResponse=HttpResponse,
-                     require_POST=require_POST, randint=lambda lower, upper: lower,
+                     require_POST=require_POST, randint=lambda lower, upper: lower, status_number=lambda: '1000',
                      virtualHostUtilities=NS(cyberPanel='/usr/local/CyberCP'),
                      redirect=lambda target: HttpResponse(status=302), loadLoginPage='login')
     namespace.update(extra)

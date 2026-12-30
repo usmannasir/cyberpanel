@@ -53,7 +53,7 @@ def load_wordpress_manager():
         **services, 'wraps': wraps, 'json': json, 'HttpResponse': Response,
         'JsonResponse': lambda data: Response(json.dumps(data)),
         'redirect': lambda target: Response(status=302, location=target),
-        'randint': lambda lower, upper: lower, 're': re, 'shlex': shlex, 'hashlib': hashlib,
+        'randint': lambda lower, upper: lower, 'status_number': lambda: '1000', 're': re, 'shlex': shlex, 'hashlib': hashlib,
         'child_folder': siteValues.child_folder, 'is_site_email': siteValues.is_site_email,
     }
     premium = ast.parse((ROOT / 'plogical/premiumEntitlements.py').read_text())

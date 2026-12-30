@@ -201,7 +201,7 @@ class RemoteTransferTransportTests(unittest.TestCase):
             'HttpResponse': lambda value: json.loads(value),
             'get_transfer_admin': lambda *args: (object(), None),
             'is_safe_port': is_safe_port, 'is_safe_remote_host': is_safe_remote_host,
-            'randint': lambda *args: next(ids),
+            'randint': lambda *args: next(ids), 'status_number': lambda: str(next(ids)),
             'mailUtilities': SimpleNamespace(checkHome=lambda: None),
             'virtualHostUtilities': SimpleNamespace(cyberPanel='/usr/local/CyberCP'),
             'ProcessUtilities': SimpleNamespace(popenExecutioner=launch),

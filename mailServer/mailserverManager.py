@@ -2,11 +2,11 @@
 # coding=utf-8
 import os.path
 import sys
-from random import randint
 
 import django
 from django.shortcuts import redirect
 
+from plogical.statusUtilities import status_number
 from plogical.httpProc import httpProc
 sys.path.append('/usr/local/CyberCP')
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "CyberCP.settings")
@@ -143,7 +143,7 @@ class MailServerManager(multi.Thread):
                     lt = '30d'
                     limitString = f'@{domainName} {str(EmailLimits)}/{lt}\n'
 
-                    RandomFile = "/home/cyberpanel/" + str(randint(100000, 999999))
+                    RandomFile = "/home/cyberpanel/" + status_number()
                     writeToFile = open(RandomFile, 'w')
                     writeToFile.write(limitString)
                     writeToFile.close()
@@ -1966,7 +1966,7 @@ protocol sieve {
 
             limitString = f'{source} {str(numberofEmails)}/{duration}\n'
 
-            RandomFile = "/home/cyberpanel/" + str(randint(100000, 999999))
+            RandomFile = "/home/cyberpanel/" + status_number()
             writeToFile = open(RandomFile, 'w')
             writeToFile.write(limitString)
             writeToFile.close()

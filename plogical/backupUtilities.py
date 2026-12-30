@@ -16,6 +16,7 @@ except:
 
 
 
+from plogical.statusUtilities import status_number
 from plogical.randomPassword import generate_pass
 import pexpect
 from plogical import CyberCPLogFileWriter as logging
@@ -2168,7 +2169,7 @@ class backupUtilities:
                             logging.CyberCPLogFileWriter.statusWriter(self.extraArgs['tempStatusPath'],
                                                                       'Creating %s,20' % (child['domain']))
                             result = virtualHostUtilities.createDomain(self.website.domain, child['domain'], stored_php_selection(child['php']), child['path'], 1, 0, 0,
-                                                              self.website.admin.userName, 0, "/home/cyberpanel/" + str(randint(1000, 9999)),
+                                                              self.website.admin.userName, 0, "/home/cyberpanel/" + status_number(),
                                                               independentState=independentState)
                             if result[0] != 1:
                                 raise RuntimeError('Could not restore child domain %s: %s' % (child['domain'], result[1]))
@@ -2380,7 +2381,7 @@ class backupUtilities:
                             logging.CyberCPLogFileWriter.statusWriter(self.extraArgs['tempStatusPath'],
                                                                       'Creating %s,20' % (child['domain']))
                             result = virtualHostUtilities.createDomain(self.website.domain, child['domain'], stored_php_selection(child['php']), child['path'], 1, 0, 0,
-                                                              self.website.admin.userName, 0, "/home/cyberpanel/" + str(randint(1000, 9999)),
+                                                              self.website.admin.userName, 0, "/home/cyberpanel/" + status_number(),
                                                               independentState=independentState)
                             if result[0] != 1:
                                 raise RuntimeError('Could not restore child domain %s: %s' % (child['domain'], result[1]))
