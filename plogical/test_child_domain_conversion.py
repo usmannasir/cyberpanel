@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from managePHP.phpConfig import php_selection_digits
+from plogical.commandShape import command_as_account, leaves_its_account
 
 
 def load_method(relative_path, class_name, method_name, namespace):
@@ -290,6 +291,7 @@ class ChildConversionTests(unittest.TestCase):
                                    setupUDSConnection=lambda: [ExecutorSocket(), None])
         namespace = dict(os=os, time=self.clock, subprocess=subprocess, shlex=shlex,
                          getpass=SimpleNamespace(getuser=lambda: 'cyberpanel'),
+                         command_as_account=command_as_account, leaves_its_account=leaves_its_account,
                          logging=Mock(), ProcessUtilities=executor)
         executor.sendCommand = load_method('plogical/processUtilities.py', 'ProcessUtilities',
                                            'sendCommand', namespace)
