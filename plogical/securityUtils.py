@@ -146,7 +146,13 @@ def api_two_factor_matches(account, request, data=None):
 
     try:
         import pyotp
+        # The same count as on the sign-in page, for all workers and addresses together.
+        from loginSystem.signInLimits import code_attempt
+        attempt = code_attempt(account)
+        if not attempt.allowed:
+            return False
         if pyotp.TOTP(secret).verify(code, valid_window=1):
+            attempt.succeeded()
             cache.delete(cache_key)
             return True
         _record_api_otp_failure(cache, cache_key)

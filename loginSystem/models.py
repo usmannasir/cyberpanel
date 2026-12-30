@@ -110,3 +110,9 @@ class Administrator(models.Model):
             if refusal is not None:
                 raise ValueError(refusal)
         super(Administrator, self).save(*args, **kwargs)
+
+
+class SignInAttempt(models.Model):
+    """A wrong password or verification code of the last minutes; see loginSystem/signInLimits.py."""
+    counted_for = models.CharField(max_length=64, db_index=True)
+    moment = models.BigIntegerField(db_index=True)

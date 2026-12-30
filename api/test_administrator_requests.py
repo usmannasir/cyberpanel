@@ -9,6 +9,7 @@ from unittest import mock
 PANEL = all(importlib.util.find_spec(name) for name in ('django', 'bcrypt', 'MySQLdb'))
 if PANEL:
     import django
+    from django.core.cache import cache
     from django.http import HttpResponse
     from django.test import RequestFactory
 
@@ -63,10 +64,15 @@ class Accounts(unittest.TestCase):
         patches = mock.patch.multiple(
             views, Administrator=Administrator, ACLManager=self.acl, ProcessUtilities=self.commands,
             Websites=self.websites, WebsiteManager=self.manager, S3Backups=self.s3, mailUtilities=mock.Mock(),
-            version=mock.Mock(), logging=mock.Mock(),
-            hashPassword=SimpleNamespace(check_password=lambda stored, given: stored == given))
+            version=mock.Mock(), logging=mock.Mock())
         patches.start()
         self.addCleanup(patches.stop)
+        passwords = mock.patch('plogical.hashPassword.check_password', side_effect=lambda stored, given: stored == given)
+        passwords.start()
+        self.addCleanup(passwords.stop)
+        # The wrong passwords of one test are not counted in the next one.
+        cache.clear()
+        self.addCleanup(cache.clear)
         opened = mock.patch.object(views, 'open', mock.mock_open(), create=True)
         self.opened = opened.start()
         self.addCleanup(opened.stop)

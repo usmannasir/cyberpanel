@@ -4,6 +4,7 @@
 from django.shortcuts import render, redirect
 from .models import Administrator
 from plogical import hashPassword
+from loginSystem.signInLimits import TOO_MANY, TooManyAttempts, code_attempt, password_is_right
 import json
 from packages.models import Package
 from baseTemplate.models import version
@@ -93,42 +94,47 @@ def verifyLogin(request):
                     response = HttpResponse()
                     response.set_cookie(settings.LANGUAGE_COOKIE_NAME, user_Language)
 
-            admin = Administrator.objects.get(userName=username)
-            if admin.state == 'SUSPENDED':
-                data = {'userID': 0, 'loginStatus': 0, 'error_message': 'Account currently suspended.'}
-                json_data = json.dumps(data)
-                return HttpResponse(json_data)
+            def refuse(message, status=0):
+                response.write(json.dumps({'userID': 0, 'loginStatus': status, 'error_message': message}))
+                return response
 
-            if admin.twoFA:
-                try:
-                    twoinit = request.session['twofa']
-                except:
-                    request.session['twofa'] = 0
-                    request.session.save()
-                    data = {'userID': admin.pk, 'loginStatus': 2, 'error_message': "None"}
-                    json_data = json.dumps(data)
-                    response.write(json_data)
-                    return response
+            if request.method != "POST":
+                response = HttpResponse()
+                return refuse("login failed.")
 
-            password_check_result = hashPassword.check_password(admin.password, password)
+            try:
+                admin = Administrator.objects.get(userName=username)
+            except Administrator.DoesNotExist:
+                admin = None
+
+            # Nothing about the account is said before its password was right.
+            try:
+                password_check_result = password_is_right(request, admin, username, password)
+            except TooManyAttempts as error:
+                return refuse(str(error))
 
             if password_check_result:
+                if admin.state == 'SUSPENDED':
+                    return refuse('Account currently suspended.')
+
                 verified_totp = False
                 if admin.twoFA:
-                    if request.session.get('twofa', 1) == 0:
-                        import pyotp
-                        totp = pyotp.TOTP(admin.secretKey)
-                        twofa_code = data.get('twofa', '')
-                        if not twofa_code or not totp.verify(str(twofa_code).strip(), valid_window=1):
-                            request.session['twofa'] = 0
-                            request.session.save()
-                            data = {'userID': 0, 'loginStatus': 0, 'error_message': "Invalid verification code."}
-                            json_data = json.dumps(data)
-                            response.write(json_data)
-                            return response
-                        # Clear the session flag after successful 2FA verification
-                        del request.session['twofa']
-                        verified_totp = True
+                    if 'twofa' not in request.session:
+                        # The page now asks for the code and sends everything again.
+                        request.session['twofa'] = 0
+                        request.session.save()
+                        return refuse("None", 2)
+
+                    attempt = code_attempt(admin)
+                    if not attempt.allowed:
+                        return refuse(TOO_MANY)
+                    import pyotp
+                    twofa_code = data.get('twofa', '')
+                    if not twofa_code or not pyotp.TOTP(admin.secretKey).verify(str(twofa_code).strip(), valid_window=1):
+                        return refuse("Invalid verification code.")
+                    attempt.succeeded()
+                    del request.session['twofa']
+                    verified_totp = True
 
                 # Validate before storing authenticated state.
                 ipAddr = session_ip_key(get_client_ip(request))
@@ -169,10 +175,7 @@ def verifyLogin(request):
                 return response
 
             else:
-                data = {'userID': 0, 'loginStatus': 0, 'error_message': "login failed."}
-                json_data = json.dumps(data)
-                response.write(json_data)
-                return response
+                return refuse("login failed.")
 
         except BaseException as msg:
             data = {'userID': 0, 'loginStatus': 0, 'error_message': str(msg)}
