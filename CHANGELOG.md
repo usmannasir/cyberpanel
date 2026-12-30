@@ -736,6 +736,74 @@ changing anything and leave one copy of each Python package in the panel.
   other programs of the website user, and names the program in the log if
   one is still running after that.
 
+### Fixed later in build 22 (2026-12-30)
+- Security, panel web worker: the worker now reads every request to its end
+  before it takes the next one on the same connection, also a request it
+  answers itself. This could be misused without an account, so please update
+  soon. The worker's source is part of the panel now, with its checksum; new
+  installations, both ways to upgrade and the repair script build it from
+  there. `lswsgi -v` shows `2.1.0-cyberpanel1`.
+- Security, background jobs: a command that the panel's own schedule runs for
+  a website runs completely as that website's user, also when the line holds
+  several commands, such as the saved commands after an automatic Git commit.
+- Security, backups: the panel no longer reads names from a website's own
+  backup folder and does nothing with administrator rights inside it.
+  "Cancel backup" works again: it stops the programs of that one backup and
+  removes its unfinished files.
+- Security, restore and rebuild: the names, folders and addresses in a backup
+  are checked before anything is created. A backup never creates an
+  administrator; such an owner becomes a normal user, with a notice. A
+  rebuild from an incremental backup works only for the website it was
+  started for.
+- Security, websites and child domains: the folder of a child domain has to
+  lie in the home of its website, also when it is deleted or converted, and
+  links that lead elsewhere are not followed. The upgrade repairs `.htaccess`
+  of websites on Apache without following links.
+- Security, sign-in: after ten wrong passwords for one account from one
+  address, fifty from one address for all accounts, or ten wrong verification
+  codes for one account, further tries are refused for up to 15 minutes. The
+  sign-in page and the API share the count. A suspended account and the
+  second step are mentioned only after the right password. The API answers
+  an unknown user name like a wrong password (401, before 404), and with 429
+  when there were too many tries.
+- Security, requests: a request without a sign-in may hold up to 1 MB, one to
+  the API or a webhook up to 32 MB; a larger one is refused (413) before it
+  is read. Values inside lists and objects are checked like all others. A
+  refused request is logged by the name of its field, no longer with its
+  content.
+- Security, backup schedules: a schedule is managed by administrators, or by
+  a user who owns every website in it. Only administrators can back up all
+  websites.
+- Security, WordPress: scheduled updates, the check for WordPress and the
+  change of the address after a restore run as the website's own user.
+- Security, installers: the Mautic, PrestaShop and WordPress installers check
+  the e-mail address and the folder first.
+- Security, rights: every address of Email Delivery needs an administrator,
+  not only the page. Installing Docker needs an administrator, and so does
+  asking for the progress of the SpamAssassin, OpenDKIM and ModSecurity
+  installations. A right the panel does not know is refused. A reseller can
+  assign only roles without a right the reseller lacks, and never to the own
+  account.
+- Security, transfer from another server: administrators only. The other
+  server's key has to be one valid public key, gets no further rights and is
+  removed when the transfer ends.
+- Security, private files: a reset of DNS, FTP or mail and the upgrade leave
+  the panel's private files readable by the panel only.
+- Security, pages: error messages of the backup, website, Docker and version
+  pages are plain text and carry no text from the request.
+- Security, progress of jobs: the files in which the panel notes the progress
+  of a job have names that cannot be guessed.
+- Security, installer: LiteSpeed's packages and keys are downloaded over
+  https, the first certificate of the panel has a 2048-bit key, and the
+  unused example keys are no longer shipped. No server used those keys.
+- Security: the upgrade blanks passwords that the sign-in page of releases
+  before 2.4.6 wrote to the panel's logs.
+- API: deleting a website no longer deletes the panel account of its owner.
+- File Manager: files whose name starts with a dash can be compressed.
+- Upgrade: an extra settings file of the web server's service that only sets
+  environment values or resource limits no longer stops the upgrade. For any
+  other one the message names the file and the setting.
+
 ## v3.0.21 (build 21) — 2026-11-25
 
 Upgrades from releases older than 3.0.8 no longer stop at the mail check, and
