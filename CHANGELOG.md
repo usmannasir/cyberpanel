@@ -804,6 +804,28 @@ changing anything and leave one copy of each Python package in the panel.
 - Upgrade: an extra settings file of the web server's service that only sets
   environment values or resource limits no longer stops the upgrade. For any
   other one the message names the file and the setting.
+- Thank you for the private security reports behind this update. Reported by
+  Epihack Bénin (epihack.site) and Deniz Bektaş (linkedin.com/in/denizbektas).
+
+### Fixed later in build 22 (2027-01-02)
+- Security, e-mail marketing: the verification settings are saved only under
+  a valid website name and only for a website that the signed-in account
+  manages. A send job can be deleted only by the account it belongs to or by
+  the administrator.
+- Security, cloud backups: the priority, the processor limit and the waiting
+  time of a cloud backup are accepted only as whole numbers within fixed
+  limits, when they are saved and each time a backup or a restore uses them.
+- Security, installation and upgrade: the panel's Python packages in
+  `/usr/local/CyberCP/lib` belong to root and cannot be changed by any other
+  account. An upgrade puts this right on servers that are already installed.
+- Security, restore: a backup archive is refused when an entry lies below one
+  of the archive's own links or when its links lead out of the restore
+  folder. This is the same on every Python version now. Ordinary links inside
+  a website are restored as before.
+- Restore: a website created from a backup keeps the account name stored in
+  the backup only when that name is free on the server. Otherwise it gets a
+  new name, as a new website does.
+- Thank you for the private security reports behind this update.
 
 ## v3.0.21 (build 21) — 2026-11-25
 
