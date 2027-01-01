@@ -30,29 +30,46 @@ def _path_is_within(parent, candidate):
         return False
 
 
-def _resolved_archive_path(destination, member_name):
-    if not member_name or os.path.isabs(member_name):
+def _member_parts(member_name):
+    """The name of an entry as its folders and its own name. No absolute name and no way up."""
+    if not member_name or not isinstance(member_name, str) or os.path.isabs(member_name) or '\x00' in member_name:
         raise UnsafeArchiveError('Archive contains an unsafe path: %s' % member_name)
+    parts = tuple(part for part in member_name.split('/') if part not in ('', '.'))
+    if '..' in parts:
+        raise UnsafeArchiveError('Archive path escapes the restore directory: %s' % member_name)
+    return parts
 
-    member_path = os.path.realpath(os.path.join(destination, member_name))
+
+def _resolved_archive_path(destination, member_name):
+    member_path = os.path.realpath(os.path.join(destination, *_member_parts(member_name)))
     if not _path_is_within(destination, member_path):
         raise UnsafeArchiveError('Archive path escapes the restore directory: %s' % member_name)
     return member_path
 
 
 def _validate_archive_member(destination, member):
-    member_path = _resolved_archive_path(destination, member.name)
+    """Judge one entry against what is in the restore directory at this moment."""
+    parts = _member_parts(member.name)
 
     if not (member.isfile() or member.isdir() or member.issym() or member.islnk()):
         raise UnsafeArchiveError('Archive contains an unsupported entry: %s' % member.name)
 
+    # The real folder in which the entry itself is made.
+    parent = os.path.realpath(os.path.join(destination, *parts[:-1]))
+    if not _path_is_within(destination, parent):
+        raise UnsafeArchiveError('Archive path escapes the restore directory: %s' % member.name)
+
     if member.issym():
-        if not member.linkname or os.path.isabs(member.linkname):
+        if not parts or not member.linkname or os.path.isabs(member.linkname):
             raise UnsafeArchiveError('Archive contains an unsafe link: %s' % member.name)
-        link_path = os.path.realpath(os.path.join(os.path.dirname(member_path), member.linkname))
+        link_path = os.path.realpath(os.path.join(parent, member.linkname))
         if not _path_is_within(destination, link_path):
             raise UnsafeArchiveError('Archive link escapes the restore directory: %s' % member.name)
-    elif member.islnk():
+        return
+
+    # What is at this name already must not lead out of the directory either.
+    _resolved_archive_path(destination, member.name)
+    if member.islnk():
         if not member.linkname or os.path.isabs(member.linkname):
             raise UnsafeArchiveError('Archive contains an unsafe link: %s' % member.name)
         link_path = os.path.realpath(os.path.join(destination, member.linkname))
@@ -77,23 +94,164 @@ def _portable_data_members(members):
     return safe_members
 
 
+def _followed(folder, linkname, link_names, budget):
+    """Where a link of the archive leads, counted from the restore directory, with the
+    other links of the archive followed as if all of them were there already."""
+    current = list(folder)
+    for part in linkname.split('/'):
+        if part in ('', '.'):
+            continue
+        if part == '..':
+            if not current:
+                raise UnsafeArchiveError('Archive link escapes the restore directory: %s' % linkname)
+            current.pop()
+            continue
+        current.append(part)
+        onward = link_names.get(tuple(current))
+        if onward is not None and budget[0] > 0:
+            budget[0] -= 1
+            current.pop()
+            current = _followed(current, onward, link_names, budget)
+    return current
+
+
+def _ordered_for_extraction(members):
+    """The entries in the order in which they are written: (folders and files, hard links, links).
+
+    A symbolic link changes where every name below it points. An archive that
+    tar made of a real folder never has an entry below one of its own links,
+    never names a link twice, and its hard links point at files it holds
+    itself. Anything else is refused here, before a single entry is written.
+    The links are made last, after every folder and file is in its place, so
+    that no entry is ever written through a link of the archive, whatever the
+    order of the entries is.
+    """
+    by_name = {}
+    for member in members:
+        by_name.setdefault(_member_parts(member.name), []).append(member)
+    links = dict((parts, [member for member in same if member.issym()][0].linkname)
+                 for parts, same in by_name.items() if any(member.issym() for member in same))
+
+    entries, hard_links, symbolic_links, second_names = [], [], [], []
+    for member in members:
+        if member.issym():
+            symbolic_links.append(member)
+        elif member.islnk():
+            if not member.linkname or os.path.isabs(member.linkname):
+                raise UnsafeArchiveError('Archive contains an unsafe link: %s' % member.name)
+            target = by_name.get(_member_parts(member.linkname), [])
+            if len(target) == 1 and target[0].issym():
+                # A second name of a symbolic link: it is a link itself, made after the first.
+                links[_member_parts(member.name)] = target[0].linkname
+                second_names.append(member)
+            elif any(other.isfile() for other in target):
+                hard_links.append(member)
+            else:
+                raise UnsafeArchiveError(
+                    'Archive hard link does not point at a file of the archive: %s' % member.name)
+        else:
+            entries.append(member)
+
+    for member in members:
+        parts = _member_parts(member.name)
+        if parts in links and (not parts or len(by_name[parts]) > 1):
+            raise UnsafeArchiveError('Archive names a link more than once: %s' % member.name)
+        for depth in range(1, len(parts)):
+            if parts[:depth] in links:
+                raise UnsafeArchiveError('Archive entry lies below a link of the archive: %s' % member.name)
+    for parts, linkname in links.items():
+        if not linkname or os.path.isabs(linkname):
+            raise UnsafeArchiveError('Archive contains an unsafe link: %s' % '/'.join(parts))
+        _followed(parts[:-1], linkname, links, [64])
+    return entries, hard_links, symbolic_links + second_names
+
+
+_FILTER_ERROR = getattr(tarfile, 'FilterError', None)
+
+
+def _filter_refused(error):
+    return _FILTER_ERROR is not None and isinstance(error, _FILTER_ERROR)
+
+
+def _extract_entry(archive, member, destination, set_attrs=True):
+    try:
+        if sys.version_info >= (3, 12):
+            archive.extract(member, destination, set_attrs=set_attrs, filter='data')
+        else:
+            archive.extract(member, destination, set_attrs=set_attrs, numeric_owner=True)
+    except tarfile.TarError as error:
+        if _filter_refused(error):
+            raise UnsafeArchiveError(str(error))
+        raise
+
+
+def _finish_directories(archive, directories, destination):
+    """Owner, time and mode of the folders, set when everything inside them is written."""
+    for member in sorted(directories, key=lambda entry: entry.name, reverse=True):
+        path = os.path.join(destination, *_member_parts(member.name))
+        try:
+            if sys.version_info >= (3, 12):
+                member = tarfile.data_filter(member, destination)
+            archive.chown(member, path, numeric_owner=True)
+            archive.utime(member, path)
+            archive.chmod(member, path)
+        except (tarfile.TarError, OSError):
+            pass
+
+
 def safe_extract(archive, destination):
-    """Extract a backup without allowing archive members to escape destination."""
+    """Extract a backup without allowing archive members to escape destination.
+
+    Every entry is judged twice: all of them before anything is written, and
+    each one again right before it is written, against what is then really in
+    the directory. The links of the archive are made last and checked once
+    more when all of them exist; if one of them leads out of the directory,
+    all of them are removed again and the archive is refused. Before that,
+    the links are followed on paper, each with all the others in place, so
+    that such an archive is refused before anything is written. This is the
+    same on every Python version.
+    """
     os.makedirs(destination, exist_ok=True)
     destination = os.path.realpath(destination)
     members = archive.getmembers()
 
-    for member in members:
+    entries, hard_links, links = _ordered_for_extraction(members)
+    for member in entries + hard_links + links:
         _validate_archive_member(destination, member)
 
-    if sys.version_info >= (3, 12):
-        try:
-            archive.extractall(destination, members=members, filter='data')
-        except tarfile.FilterError as error:
-            raise UnsafeArchiveError(str(error))
-    else:
-        archive.extractall(destination, members=_portable_data_members(members),
-                           numeric_owner=True)
+    if sys.version_info < (3, 12):
+        entries, hard_links, links = [_portable_data_members(group) for group in (entries, hard_links, links)]
+
+    made = []
+    try:
+        for member in entries + hard_links:
+            _validate_archive_member(destination, member)
+            _extract_entry(archive, member, destination, set_attrs=not member.isdir())
+        for member in links:
+            _validate_archive_member(destination, member)
+            link = os.path.join(destination, *_member_parts(member.name))
+            if os.path.islink(link):
+                os.unlink(link)
+            made.append((member.name, link))
+            if member.issym():
+                _extract_entry(archive, member, destination)
+                continue
+            # A second name of a link of the archive: the same link once more.
+            first = os.path.join(destination, *_member_parts(member.linkname))
+            if not os.path.islink(first):
+                raise UnsafeArchiveError('Archive contains an unsafe link: %s' % member.name)
+            os.makedirs(os.path.dirname(link), exist_ok=True)
+            os.link(first, link, follow_symlinks=False)
+        for name, link in made:
+            if not _path_is_within(destination, os.path.realpath(link)):
+                raise UnsafeArchiveError('Archive link escapes the restore directory: %s' % name)
+    except UnsafeArchiveError:
+        for _name, link in made:
+            if os.path.islink(link):
+                os.unlink(link)
+        raise
+
+    _finish_directories(archive, [member for member in entries if member.isdir()], destination)
 
 
 def archive_is_valid(archive_path):
