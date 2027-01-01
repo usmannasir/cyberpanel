@@ -3148,8 +3148,10 @@ if [[ -f /usr/local/lscp/conf/pythonenv.conf ]] && grep -q '^PYTHONHOME=/usr' /u
 fi
 
 
-chown -R cyberpanel:cyberpanel /usr/local/CyberCP/lib
-chown -R cyberpanel:cyberpanel /usr/local/CyberCP/lib64 || true
+# Root's scheduled jobs and the web terminal load the panel's Python packages too,
+# so they belong to root and no other account may change them.
+chown -hR root:root /usr/local/CyberCP/lib /usr/local/CyberCP/lib64 2>/dev/null || true
+chmod -R go-w /usr/local/CyberCP/lib 2>/dev/null || true
 }
 
 Pre_Install_Setup_Git_URL() {

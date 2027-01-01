@@ -775,15 +775,6 @@ class MailServerManager(multi.Thread):
 
             if output.find("1,None") > -1:
 
-                command = 'chown cyberpanel:cyberpanel -R /usr/local/CyberCP/lib/python3.6/site-packages/tldextract/.suffix_cache'
-                ProcessUtilities.executioner(command)
-
-                command = 'chown cyberpanel:cyberpanel -R /usr/local/CyberCP/lib/python3.8/site-packages/tldextract/.suffix_cache'
-                ProcessUtilities.executioner(command)
-
-                command = 'chown cyberpanel:cyberpanel -R /usr/local/CyberCP/lib/python*/site-packages/tldextract/.suffix_cache'
-                ProcessUtilities.executioner(command, None, True)
-
                 import tldextract
 
                 no_cache_extract = tldextract.TLDExtract(cache_dir=None)
