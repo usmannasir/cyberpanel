@@ -278,20 +278,20 @@ class EmailMarketingManager:
 
             data = json.loads(self.request.body)
 
-            domain = data['domain']
+            # The settings are kept in a file named after the website. The name has to be
+            # that of a website this account manages; only then a path is made from it.
+            from . import verifySettings
+            from plogical.siteValues import site_name
+            try:
+                domain = site_name(data['domain'])
+                currentACL = ACLManager.loadedACL(userID)
+                owned = ACLManager.checkOwnership(domain, admin, currentACL) == 1
+            except Exception:
+                owned = False
+            if not owned:
+                return ACLManager.loadErrorJson()
 
-            configureVerifyPath = '/home/cyberpanel/configureVerify'
-
-            import os
-
-            if not os.path.exists(configureVerifyPath):
-                os.mkdir(configureVerifyPath)
-
-            finalPath = '%s/%s' % (configureVerifyPath, domain)
-
-            writeToFile = open(finalPath, 'w')
-            writeToFile.write(self.request.body.decode())
-            writeToFile.close()
+            verifySettings.save(domain, data)
 
             data_ret = {"status": 1}
             json_data = json.dumps(data_ret)
@@ -878,7 +878,15 @@ class EmailMarketingManager:
 
             data = json.loads(self.request.body)
             id = data['id']
-            delJob = EmailJobs(id=id)
+            delJob = EmailJobs.objects.get(id=id)
+
+            # A job belongs to the account that owns its template.
+            currentACL = ACLManager.loadedACL(userID)
+            if currentACL['admin'] == 1:
+                pass
+            elif delJob.owner.owner != admin:
+                return ACLManager.loadErrorJson()
+
             delJob.delete()
             data_ret = {"status": 1}
             json_data = json.dumps(data_ret)

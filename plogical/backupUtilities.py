@@ -1888,6 +1888,16 @@ class backupUtilities:
 
     ### Cloud Backup functions
 
+    def useCloudBackupSettings(self):
+        """Priority, processor limit and waiting time of a cloud backup: whole numbers inside their ranges.
+
+        The file is in the panel's own folder. What it holds is used only when
+        it is such a number; otherwise the defaults apply.
+        """
+        from plogical import cloudBackupSettings
+        values = cloudBackupSettings.read(backupUtilities.CloudBackupConfigPath)
+        self.nice, self.cpu, self.time = values['nice'], values['cpu'], values['time']
+
     def CheckIfSleepNeeded(self):
         import psutil
         while (1):
@@ -1913,7 +1923,7 @@ class backupUtilities:
 
             self.CheckIfSleepNeeded()
 
-            command = 'nice -n %s cp -Rp %s %s' % (self.nice, self.DataPath, self.BackupDataPath)
+            command = 'nice -n %s cp -Rp %s %s' % (int(self.nice), self.DataPath, self.BackupDataPath)
             ProcessUtilities.executioner(command)
 
             ## Store child domains if any in json format
@@ -1957,7 +1967,7 @@ class backupUtilities:
 
             self.CheckIfSleepNeeded()
 
-            command = 'nice -n %s cp -Rp %s %s' % (self.nice, self.DataPath, self.BackupDataPath)
+            command = 'nice -n %s cp -Rp %s %s' % (int(self.nice), self.DataPath, self.BackupDataPath)
             ProcessUtilities.executioner(command)
 
             ## Store child domains if any in json format
@@ -2032,15 +2042,7 @@ class backupUtilities:
     def CloudBackups(self):
 
         import json
-        if os.path.exists(backupUtilities.CloudBackupConfigPath):
-            result = json.loads(open(backupUtilities.CloudBackupConfigPath, 'r').read())
-            self.nice = result['nice']
-            self.cpu = result['cpu']
-            self.time = int(result['time'])
-        else:
-            self.nice = backupUtilities.NiceDefault
-            self.cpu = backupUtilities.CPUDefault
-            self.time = int(backupUtilities.time)
+        self.useCloudBackupSettings()
 
         self.BackupPath = self.extraArgs['path']
         self.website = Websites.objects.get(domain=self.extraArgs['domain'])
@@ -2089,7 +2091,7 @@ class backupUtilities:
         logging.CyberCPLogFileWriter.statusWriter(self.extraArgs['tempStatusPath'],
                                                   'Creating final archive..,80')
 
-        command = 'nice -n %s tar czf %s.tar.gz -C %s %s' % (self.nice, self.BackupPath, '/home/cyberpanel/backups/%s' % (self.extraArgs['domain']), self.BackupPath.split('/')[-1])
+        command = 'nice -n %s tar czf %s.tar.gz -C %s %s' % (int(self.nice), self.BackupPath, '/home/cyberpanel/backups/%s' % (self.extraArgs['domain']), self.BackupPath.split('/')[-1])
         ProcessUtilities.executioner(command)
 
         command = 'rm -rf %s' % (self.BackupPath)
@@ -2122,15 +2124,7 @@ class backupUtilities:
             self.website = Websites.objects.get(domain=self.extraArgs['domain'])
             storageQuota.assert_restore_allowed(self.website)
             import json
-            if os.path.exists(backupUtilities.CloudBackupConfigPath):
-                result = json.loads(open(backupUtilities.CloudBackupConfigPath, 'r').read())
-                self.nice = result['nice']
-                self.cpu = result['cpu']
-                self.time = int(result['time'])
-            else:
-                self.nice = backupUtilities.NiceDefault
-                self.cpu = backupUtilities.CPUDefault
-                self.time = int(backupUtilities.time)
+            self.useCloudBackupSettings()
 
             self.BackupPath = '/home/cyberpanel/backups/%s/%s' % (self.extraArgs['domain'], self.extraArgs['backupFile'])
             self.website = Websites.objects.get(domain=self.extraArgs['domain'])
@@ -2302,15 +2296,7 @@ class backupUtilities:
             self.website = Websites.objects.get(domain=self.extraArgs['domain'])
             storageQuota.assert_restore_allowed(self.website)
             import json
-            if os.path.exists(backupUtilities.CloudBackupConfigPath):
-                result = json.loads(open(backupUtilities.CloudBackupConfigPath, 'r').read())
-                self.nice = result['nice']
-                self.cpu = result['cpu']
-                self.time = int(result['time'])
-            else:
-                self.nice = backupUtilities.NiceDefault
-                self.cpu = backupUtilities.CPUDefault
-                self.time = int(backupUtilities.time)
+            self.useCloudBackupSettings()
 
             ### First Download file from S3
 
