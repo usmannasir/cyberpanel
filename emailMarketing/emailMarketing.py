@@ -132,13 +132,17 @@ class emailMarketing(multi.Thread):
     def verificationJob(self):
         try:
 
+            from . import verifySettings
+
             verificationList = EmailLists.objects.get(listName=self.extraArgs['listName'])
             domain = verificationList.owner.domain
 
-            if not os.path.exists('/home/cyberpanel/' + domain):
-                os.mkdir('/home/cyberpanel/' + domain)
+            # Both paths are made from checked names only.
+            tempStatusPath = verifySettings.status_path(domain, self.extraArgs['listName'])
 
-            tempStatusPath = '/home/cyberpanel/' + domain + "/" + self.extraArgs['listName']
+            if not os.path.exists(os.path.dirname(tempStatusPath)):
+                os.mkdir(os.path.dirname(tempStatusPath))
+
             logging.CyberCPLogFileWriter.statusWriter(tempStatusPath, 'Starting verification job..')
 
             counter = 1
@@ -146,13 +150,8 @@ class emailMarketing(multi.Thread):
 
             allEmailsInList = verificationList.emailsinlist_set.all()
 
-            configureVerifyPath = '/home/cyberpanel/configureVerify'
-            finalPath = '%s/%s' % (configureVerifyPath, domain)
-
-
-            import json
-            if os.path.exists(finalPath):
-                self.delayData = json.loads(open(finalPath, 'r').read())
+            self.delayData = verifySettings.load(domain)
+            delayConfigured = self.delayData is not None
 
             self.currentIP = ''
 
@@ -176,7 +175,7 @@ class emailMarketing(multi.Thread):
 
                             ## Only fetching smtp object
 
-                            if os.path.exists(finalPath):
+                            if delayConfigured:
                                 try:
                                     delay = self.delayData['delay']
                                     if delay == 'Enable':
@@ -265,11 +264,14 @@ class emailMarketing(multi.Thread):
 
             logging.CyberCPLogFileWriter.statusWriter(tempStatusPath, str(counter) + ' emails successfully verified. [200]')
         except BaseException as msg:
-            verificationList = EmailLists.objects.get(listName=self.extraArgs['listName'])
-            domain = verificationList.owner.domain
-            tempStatusPath = '/home/cyberpanel/' + domain + "/" + self.extraArgs['listName']
-            logging.CyberCPLogFileWriter.statusWriter(tempStatusPath, str(msg) +'. [404]')
             logging.CyberCPLogFileWriter.writeToFile(str(msg))
+            try:
+                from . import verifySettings
+                verificationList = EmailLists.objects.get(listName=self.extraArgs['listName'])
+                tempStatusPath = verifySettings.status_path(verificationList.owner.domain, self.extraArgs['listName'])
+                logging.CyberCPLogFileWriter.statusWriter(tempStatusPath, str(msg) +'. [404]')
+            except BaseException:
+                pass
             return 0
 
     def setupSMTPConnection(self):
