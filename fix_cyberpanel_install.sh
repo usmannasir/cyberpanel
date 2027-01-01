@@ -153,8 +153,10 @@ fi
 
 # Fix permissions
 print_status "Fixing permissions..."
-chown -R cyberpanel:cyberpanel /usr/local/CyberCP/lib 2>/dev/null || true
-chown -R cyberpanel:cyberpanel /usr/local/CyberCP/lib64 2>/dev/null || true
+# Root's scheduled jobs and the web terminal load the panel's Python packages too,
+# so they belong to root and no other account may change them.
+chown -hR root:root /usr/local/CyberCP/lib /usr/local/CyberCP/lib64 2>/dev/null || true
+chmod -R go-w /usr/local/CyberCP/lib 2>/dev/null || true
 
 # Test Django installation
 print_status "Testing Django installation..."

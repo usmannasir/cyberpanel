@@ -2314,8 +2314,10 @@ else
 fi
 rm -f /usr/local/requirments.txt
 
-chown -R cyberpanel:cyberpanel /usr/local/CyberCP/lib
-chown -R cyberpanel:cyberpanel /usr/local/CyberCP/lib64
+# Root's scheduled jobs and the web terminal load the panel's Python packages too,
+# so they belong to root and no other account may change them.
+chown -hR root:root /usr/local/CyberCP/lib /usr/local/CyberCP/lib64 2>/dev/null || true
+chmod -R go-w /usr/local/CyberCP/lib 2>/dev/null || true
 
 # Fix missing lsphp binary in /usr/local/lscp/fcgi-bin/ after upgrade
 echo -e "[$(date +"%Y-%m-%d %H:%M:%S")] Checking and restoring lsphp binary if missing..." | tee -a /var/log/cyberpanel_upgrade_debug.log
