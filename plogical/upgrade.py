@@ -7281,6 +7281,8 @@ pm.max_spare_servers = 3
     @staticmethod
     def installDNS_CyberPanelACMEFile():
         filePath = '/root/.acme.sh/dns_cyberpanel.sh'
+        # A server whose certificate tool was never set up has no such folder yet.
+        os.makedirs(os.path.dirname(filePath), mode=0o700, exist_ok=True)
         if os.path.exists(filePath):
             os.remove(filePath)
         shutil.copy('/usr/local/CyberCP/install/dns_cyberpanel.sh', filePath)
