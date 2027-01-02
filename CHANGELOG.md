@@ -831,6 +831,46 @@ changing anything and leave one copy of each Python package in the panel.
   new name, as a new website does.
 - Thank you for the private security reports behind this update.
 
+### Fixed later in build 22 (2027-01-03)
+- DKIM on AlmaLinux, Rocky Linux and CloudLinux: making the DNS record of a
+  DKIM key from the panel failed with "Could not publish the DKIM DNS
+  record", because the panel's own account may not open the keys folder on
+  these systems. The key is now read with the rights it needs.
+- Restore and "Fix permissions": a website with a link at the top of
+  `public_html` got no permission repair. After a restore its pages answered
+  403, and the file manager only said "Symlink attack". Links inside a
+  website's folders no longer stop the repair. It is refused only when the
+  website's home, its document root or a child domain's folder is itself a
+  link, and the refusal is written to the panel log.
+- Certificates of the mail services: when acme.sh renewed a certificate on
+  its own days, Postfix and Dovecot kept serving the previous one until their
+  next restart. The weekly renewal job now refreshes the mail services when a
+  certificate they serve is newer than the one they loaded.
+- Webmail: a message that is only a file, such as a DMARC report sent as a
+  bare ZIP, was shown as unreadable text. It is now listed as an attachment
+  and can be downloaded.
+- Upgrade on AlmaLinux 8, Rocky Linux 8 and CloudLinux 8: when a web server
+  watchdog that was started by hand is running, the upgrade stops with exit
+  code 78 before it changes anything. The message now says what to do: stop
+  the watchdog with `watchdog kill`, run the upgrade again, then start the
+  watchdog again.
+- Website deletion: on a server where the panel's DNS tables could not be
+  loaded, deleting a website ended with "name 'Domains' is not defined". The
+  real reason is now written to the panel log and shown by the deletion. The
+  upgrade also creates `/root/.acme.sh` when it is missing instead of
+  failing there.
+- Sign-in page: the page loaded its script library from a public CDN, so
+  nobody could sign in from a network that cannot reach it. The page now
+  uses the copy that comes with the panel.
+- Security, scheduled backups: the archive of a scheduled backup is moved to
+  the local backup folder or sent to the backup server only when it is an
+  ordinary file in the website's backup folder. Otherwise the website is
+  counted as failed in the backup log.
+- Security, restore: a backup made before version 2.0 is restored only into
+  a document root that is a real folder.
+- Security, e-mail marketing: a send job is started only for a template name
+  that a template can have.
+
 ## v3.0.21 (build 21) — 2026-11-25
 
 Upgrades from releases older than 3.0.8 no longer stop at the mail check, and
