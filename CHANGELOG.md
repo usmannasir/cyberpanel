@@ -862,6 +862,13 @@ changing anything and leave one copy of each Python package in the panel.
 - Sign-in page: the page loaded its script library from a public CDN, so
   nobody could sign in from a network that cannot reach it. The page now
   uses the copy that comes with the panel.
+- One-Click Backups: a plan that has ended can be removed from the server
+  with the new "Remove" button on the One-Click Backups page. It removes the
+  plan's backup destination, the schedules that use it and the plan from
+  this server, so its nightly job and the daily mail about it stop. Backups
+  already stored and billing are not changed. A plan that is still active
+  cannot be removed, and nothing is removed when CyberPanel billing cannot
+  be asked.
 - Security, scheduled backups: the archive of a scheduled backup is moved to
   the local backup folder or sent to the backup server only when it is an
   ordinary file in the website's backup folder. Otherwise the website is
