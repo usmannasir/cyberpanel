@@ -276,6 +276,20 @@ def archive_is_plain_file(archive_path):
         return False
 
 
+def require_real_directory(path):
+    """Refuse to restore into a folder that is a link, or that lies in a folder that is one.
+
+    safe_extract keeps every entry inside the folder it is given, but it
+    takes that folder as it finds it. The document root of an existing
+    website belongs to the website's account, so a link standing in its
+    place would send the whole restore somewhere else.
+    """
+    path = os.path.abspath(path)
+    for name in (os.path.dirname(path), path):
+        if os.path.islink(name) or (os.path.lexists(name) and not os.path.isdir(name)):
+            raise UnsafeArchiveError('Restore folder is not a real folder: %s' % name)
+
+
 def archive_is_valid(archive_path):
     """Read every archive header so truncated or malformed backups fail."""
     try:

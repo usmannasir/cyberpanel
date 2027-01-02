@@ -52,7 +52,7 @@ from cyberpanel_version import (
     backup_uses_database_users_schema,
     backup_uses_full_directory_layout,
 )
-from plogical.backupIntegrity import safe_extract, backup_command_error
+from plogical.backupIntegrity import safe_extract, backup_command_error, require_real_directory
 from plogical.websiteSuspension import validate_stored_domain
 from plogical.siteValues import checked_backup_metadata
 from plogical.backupMetadata import backup_includes_mail_domain, backup_uses_apache
@@ -1234,6 +1234,7 @@ class backupUtilities:
 
 
             if not twoPointO:
+                require_real_directory(websiteHome)
                 with tarfile.open(pathToCompressedHome) as tar:
                     safe_extract(tar, websiteHome)
             else:
