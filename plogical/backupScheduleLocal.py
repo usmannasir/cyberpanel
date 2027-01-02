@@ -13,6 +13,7 @@ from plogical import CyberCPLogFileWriter as logging
 import os
 import time
 from plogical.backupSchedule import backupSchedule
+from plogical.backupIntegrity import archive_is_plain_file
 from plogical.processUtilities import ProcessUtilities
 from re import match,I,M
 import signal
@@ -72,6 +73,9 @@ class backupScheduleLocal:
 
                         if os.path.exists(backupScheduleLocal.localBackupPath):
                             backupPath = retValues[1] + ".tar.gz"
+                            # The archive lies in the website's own folder and is moved by root.
+                            if not archive_is_plain_file(backupPath):
+                                raise RuntimeError("the archive is not an ordinary file of the website's backup folder")
                             localBackupPath = '%s/%s' % (open(backupScheduleLocal.localBackupPath, 'r').read().rstrip('/'), backupRunTime)
 
                             command = 'mkdir -p %s' % (localBackupPath)
@@ -79,6 +83,11 @@ class backupScheduleLocal:
 
                             command = 'mv %s %s' % (backupPath, localBackupPath)
                             ProcessUtilities.normalExecutioner(command)
+
+                            moved = os.path.join(localBackupPath, os.path.basename(backupPath))
+                            if os.path.islink(moved):
+                                os.remove(moved)
+                                raise RuntimeError('a link was moved in place of the archive; it was removed')
 
                         jobSuccessSites = jobSuccessSites + 1
                     except BaseException as msg:

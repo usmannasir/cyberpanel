@@ -254,6 +254,28 @@ def safe_extract(archive, destination):
     _finish_directories(archive, [member for member in entries if member.isdir()], destination)
 
 
+def archive_is_plain_file(archive_path):
+    """Whether a finished archive is an ordinary file in a real folder.
+
+    A scheduled backup is written by the website's own account into the
+    website's backup folder and is then moved or sent by root, by name. The
+    account could put a link there in place of the archive or of the folder,
+    so root only takes an archive that is a plain file with one name, in a
+    folder that is a folder, inside a home that is a folder.
+    """
+    import stat
+    try:
+        path = os.path.abspath(archive_path)
+        folder = os.path.dirname(path)
+        for name in (os.path.dirname(folder), folder):
+            if not stat.S_ISDIR(os.lstat(name).st_mode):
+                return False
+        details = os.lstat(path)
+        return stat.S_ISREG(details.st_mode) and details.st_nlink == 1
+    except (OSError, TypeError, ValueError):
+        return False
+
+
 def archive_is_valid(archive_path):
     """Read every archive header so truncated or malformed backups fail."""
     try:
