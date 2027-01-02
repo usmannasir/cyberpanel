@@ -95,8 +95,19 @@ class EmailParser:
                         payload, part.get_content_charset())
         else:
             content_type = msg.get_content_type()
+            disposition = str(msg.get('Content-Disposition', ''))
             payload = msg.get_payload(decode=True)
-            if payload:
+            if cls.single_part_is_attachment(content_type, disposition):
+                # A message that is nothing but a file (a report sent as a bare
+                # ZIP, for example): offered as a download, not shown as text.
+                filename = msg.get_filename()
+                attachments.append({
+                    'part_id': 0,
+                    'filename': cls._decode_header_value(filename) if filename else 'attachment_0',
+                    'content_type': content_type,
+                    'size': len(payload or b''),
+                })
+            elif payload:
                 decoded = decode_mime_bytes(payload, msg.get_content_charset())
                 if content_type == 'text/html':
                     body_html = decoded
@@ -124,6 +135,11 @@ class EmailParser:
             'preview': preview,
             'has_attachments': len(attachments) > 0,
         }
+
+    @staticmethod
+    def single_part_is_attachment(content_type, disposition):
+        """Whether a message that has one part only is a file to download rather than a text to show."""
+        return 'attachment' in disposition or not content_type.startswith('text/')
 
     @classmethod
     def sanitize_html(cls, html):
