@@ -13,11 +13,19 @@ from plogical import CyberCPLogFileWriter as logging
 import subprocess
 import shlex
 
+DNS_TABLES_ERROR = None
 try:
     from dns.models import Domains, Records, Comments, Cryptokeys, Domainmetadata
     from manageServices.models import PDNSStatus, SlaveServers
-except:
-    pass
+except BaseException as error:
+    # Said in the log, not hidden: without these tables no DNS zone can be
+    # read or removed in this program, and a website's deletion stops there.
+    DNS_TABLES_ERROR = '%s: %s' % (type(error).__name__, error)
+    try:
+        logging.CyberCPLogFileWriter.writeToFile(
+            'The DNS tables could not be loaded in this program (%s). [dnsUtilities]' % DNS_TABLES_ERROR)
+    except BaseException:
+        pass
 
 import CloudFlare
 from plogical.processUtilities import ProcessUtilities
@@ -875,6 +883,12 @@ class DNS:
 
     @staticmethod
     def deleteDNSZone(virtualHostName):
+        if 'Domains' not in globals():
+            logging.CyberCPLogFileWriter.writeToFile(
+                'The DNS zone of %s was not removed: the DNS tables could not be loaded in this program (%s). '
+                'Another Python package named "dns" may stand in for the panel\'s own. [deleteDNSZone]'
+                % (virtualHostName, globals().get('DNS_TABLES_ERROR')))
+            return 0
         from django.db import transaction
         try:
             with transaction.atomic():
