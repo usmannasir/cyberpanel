@@ -17,6 +17,11 @@ ALIAS = Path('/usr/local/bin/watchdog')
 SERVICES = ('lsws', 'web', 'litespeed', 'openlitespeed')
 PROTOCOL = '--ols-lock-v1'
 REFUSAL = 'Cannot verify the CyberPanel OLS watchdog. Leave OLS and its monitor unchanged and review the OLS watchdog process before retrying.'
+# AlmaLinux 8, Rocky Linux 8 and CloudLinux 8 (Python 3.6): a watchdog started by hand, at boot or by cron.
+NO_HANDOVER = ('The web server watchdog is running, and the Python of this system cannot hand it over safely. '
+               'Nothing was changed. Do these three steps: 1. stop the watchdog: watchdog kill  '
+               '2. run the upgrade again  '
+               '3. start the watchdog again: nohup watchdog lsws > /dev/null 2>&1 &')
 
 
 def hash_file(path):
@@ -400,7 +405,7 @@ def prepare_watchdog(root, running, proc='/proc', script=None):
     group = service[1] if service else None
     restarted = bool(service and service[2])  # systemd retires and restarts it; every other one needs a pidfd
     if not restarted and not (hasattr(os, 'pidfd_open') and hasattr(signal, 'pidfd_send_signal')):
-        raise RuntimeError('This runtime lacks PID-safe watchdog handoff. Arrange a targeted OLS watchdog maintenance window before upgrading.')
+        raise RuntimeError(NO_HANDOVER)
     if not ALIAS.is_symlink() or ALIAS.resolve() != SCRIPT or SCRIPT.is_symlink():
         raise RuntimeError(REFUSAL)
     trusted_file(SCRIPT)
