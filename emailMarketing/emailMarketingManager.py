@@ -807,6 +807,11 @@ class EmailMarketingManager:
             admin = Administrator.objects.get(pk=userID)
             data = json.loads(self.request.body)
 
+            # The name becomes part of a file name below: only a name a template can have is accepted.
+            if not isinstance(data['selectedTemplate'], str) or \
+                    ACLManager.CheckRegEx(r'[\w\d\s]+$', data['selectedTemplate']) == 0:
+                return ACLManager.loadErrorJson()
+
             extraArgs = {}
             extraArgs['selectedTemplate'] = data['selectedTemplate']
             extraArgs['listName'] = data['listName']
