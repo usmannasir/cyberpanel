@@ -14,7 +14,7 @@ from plogical.backupUtilities import backupUtilities
 from re import match,I,M
 from websiteFunctions.models import Backups, BackupJob, BackupJobLogs
 from plogical.processUtilities import ProcessUtilities
-from plogical.backupIntegrity import archive_is_ready, backup_process_is_running, resolve_archive_path
+from plogical.backupIntegrity import archive_is_plain_file, archive_is_ready, backup_process_is_running, resolve_archive_path
 import json, requests
 from datetime import datetime
 import signal
@@ -326,6 +326,14 @@ class backupSchedule:
 
             if retValues[0] == 1:
                 backupPath = retValues[1]
+
+                # The archive lies in the website's own folder and is sent by root.
+                if not archive_is_plain_file(backupPath + ".tar.gz"):
+                    backupSchedule.remoteBackupLogging(
+                        backupLogPath,
+                        "Backup for %s was not sent: its archive is not an ordinary file of the website's backup folder." % virtualHost,
+                        backupSchedule.ERROR)
+                    return 0
 
                 backupSchedule.remoteBackupLogging(backupLogPath, "Backup created for: " + virtualHost)
 
