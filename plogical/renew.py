@@ -79,6 +79,34 @@ class Renew:
 
         return False
 
+    MAIL_CERTIFICATE_MAP = '/etc/postfix/vmail_ssl.map'
+
+    def _mail_certificates_changed(self) -> bool:
+        """Whether a certificate that Postfix and Dovecot serve is newer on disk than Postfix's compiled table.
+
+        acme.sh renews on its own days and reloads only the web server, so this
+        job usually finds valid certificates and issues nothing itself. The mail
+        services would then keep the previous certificate until their next
+        restart. Reloading them rewrites the table, so one change is acted on once.
+        """
+        try:
+            compiled = os.path.getmtime(self.MAIL_CERTIFICATE_MAP + '.db')
+            with open(self.MAIL_CERTIFICATE_MAP) as handle:
+                lines = handle.read().splitlines()
+            for line in lines:
+                for word in line.split()[1:]:
+                    if not word.startswith('/'):
+                        continue
+                    try:
+                        if os.path.getmtime(word) > compiled:
+                            logging.writeToFile('A certificate of the mail services was renewed outside this job: %s' % word, 0)
+                            return True
+                    except OSError:
+                        continue
+        except Exception:
+            pass
+        return False
+
     def _restart_services(self) -> None:
         """Helper method to restart required services."""
         try:
@@ -125,7 +153,7 @@ class Renew:
 
             # Website renewal does not replace the panel hostname certificate.
             # Restarting lscpd here would terminate its running backup workers.
-            if renewed:
+            if renewed or self._mail_certificates_changed():
                 self._restart_services()
 
         except Exception as e:
