@@ -567,6 +567,14 @@ def DeployAccount(request):
     except KeyError:
         return redirect(loadLoginPage)
 
+def removeOneClickBackup(request):
+    try:
+        userID = request.session['userID']
+        bm = BackupManager()
+        return bm.removeOneClickBackup(request, userID)
+    except KeyError:
+        return redirect(loadLoginPage)
+
 def ReconfigureSubscription(request):
     try:
         userID = request.session['userID']

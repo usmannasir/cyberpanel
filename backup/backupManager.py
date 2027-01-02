@@ -47,6 +47,7 @@ from django.http import JsonResponse
 from cyberpanel_version import version_at_least
 from plogical.errorPage import error_page
 from backup import scheduleAccess
+from backup import oneClickRemoval
 from plogical.securityUtils import is_safe_numeric_id, is_safe_remote_host
 
 class BackupManager:
@@ -2795,6 +2796,65 @@ class BackupManager:
                 'status': 0,
                 'error_message': f'An unexpected error occurred: {str(e)}'
             }))
+
+    def removeOneClickBackup(self, request=None, userID=None, data=None):
+        """Take an ended One-Click Backup plan off this server: its backup
+        destination, the schedules that use it and the plan row. Nothing on
+        the storage server and nothing in billing is changed. Refused while
+        the plan is active and whenever billing cannot say that it has ended."""
+
+        def answer(status, message):
+            return HttpResponse(json.dumps({'status': status, 'error_message': message}))
+
+        try:
+            if getattr(request, 'method', None) != 'POST':
+                return answer(0, 'Invalid request.')
+
+            currentACL = ACLManager.loadedACL(userID)
+            if ACLManager.currentContextPermission(currentACL, 'addDeleteDestinations') == 0:
+                return ACLManager.loadErrorJson('status', 0)
+
+            try:
+                planID = json.loads(request.body)['id']
+            except (ValueError, KeyError, TypeError):
+                return answer(0, 'Invalid request.')
+            if isinstance(planID, bool) or not isinstance(planID, (int, str)) or not is_safe_numeric_id(planID):
+                return answer(0, 'Invalid request.')
+
+            admin = Administrator.objects.get(pk=userID)
+            from IncBackups.models import OneClickBackups
+            try:
+                ocb = OneClickBackups.objects.get(pk=int(planID), owner=admin)
+            except OneClickBackups.DoesNotExist:
+                return answer(0, oneClickRemoval.NOT_FOUND)
+
+            state = oneClickRemoval.ask_plan_state(ocb.subscription, ocb.sftpUser, ACLManager.fetchIP())
+            if state == oneClickRemoval.ACTIVE:
+                return answer(0, oneClickRemoval.STILL_ACTIVE)
+            if state != oneClickRemoval.ENDED:
+                logging.CyberCPLogFileWriter.writeToFile(
+                    'Backup plan %s was not removed: billing could not be asked whether it has ended. [removeOneClickBackup]'
+                    % ocb.sftpUser)
+                return answer(0, oneClickRemoval.NOT_CHECKED)
+
+            from django.db import transaction
+            sftpUser = ocb.sftpUser
+            destinations = 0
+            with transaction.atomic():
+                for destination in NormalBackupDests.objects.filter(name=sftpUser):
+                    if oneClickRemoval.is_plan_destination(destination.config, sftpUser):
+                        # Its schedules, their website lists and logs go with it.
+                        destination.delete()
+                        destinations += 1
+                ocb.delete()
+
+            logging.CyberCPLogFileWriter.writeToFile(
+                'Ended backup plan %s removed from this server by %s (destinations removed: %s). [removeOneClickBackup]'
+                % (sftpUser, admin.userName, destinations))
+            return answer(1, 'None')
+        except BaseException as msg:
+            logging.CyberCPLogFileWriter.writeToFile('%s [removeOneClickBackup]' % str(msg))
+            return answer(0, 'The backup plan could not be removed. Nothing was changed.')
 
     def ReconfigureSubscription(self, request=None, userID=None, data=None):
         try:
