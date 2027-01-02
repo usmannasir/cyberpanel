@@ -105,10 +105,10 @@ class DirectoryOwnerTests(unittest.TestCase):
 class RepairPlanTests(unittest.TestCase):
     """Which account runs each repair command, and in which order."""
 
-    def plan(self, children=(), status_of=None, missing=(), log=None):
+    def plan(self, children=(), status_of=None, missing=(), log=None, links=(), refused=False):
         """status_of(command): its exit status, judged against the statuses the
         repair accepts, as outputExecutioner does. missing: child folders that
-        do not exist."""
+        do not exist. links: folders that are themselves links."""
         calls = []
 
         def execute(command, user=None, shell=None, dir=None, retRequired=None, okStatuses=(0,)):
@@ -120,7 +120,14 @@ class RepairPlanTests(unittest.TestCase):
         process = Mock(centos=0, cent8=1)
         process.decideDistro.return_value = 2
         process.outputExecutioner.side_effect = execute
-        process.checkedExecutioner.side_effect = lambda command: 0 if shlex.split(command)[-1] in missing else 1
+        def checked(command):
+            words = shlex.split(command)
+            calls.append((command, None))
+            if words[:2] == ['test', '-L']:
+                return 1 if words[-1] in links else 0
+            return 0 if words[-1] in missing else 1
+
+        process.checkedExecutioner.side_effect = checked
         website = Mock(externalApp='examp1234')
         website.childdomains_set.all.return_value = [SimpleNamespace(path=path) for path in children]
         websites = Mock()
@@ -128,8 +135,12 @@ class RepairPlanTests(unittest.TestCase):
         repair = load('filemanager/filemanager.py', 'fixPermissions', dict(
             Websites=websites, ProcessUtilities=process, json=json, HttpResponse=response,
             logging=log or Mock(), shlex=shlex), 'FileManager')
-        self.assertIsNone(repair(SimpleNamespace(returnPathEnclosed=shlex.quote), 'example.com'))
-        return calls
+        result = repair(SimpleNamespace(returnPathEnclosed=shlex.quote), 'example.com')
+        if refused:
+            self.assertEqual({'status': 0, 'logstatus': 0, 'error_message': 'Symlink attack.'}, json.loads(result.content))
+        else:
+            self.assertIsNone(result)
+        return [call for call in calls if not call[0].startswith('test ')] if not refused else calls
 
     def test_walks_that_cannot_reach_every_entry_still_repair_the_rest(self):
         # find and chown -R end with 1 when an entry could not be reached or changed.
@@ -183,6 +194,23 @@ class RepairPlanTests(unittest.TestCase):
                          if 'secureDirectoryOwner.py' in command and '--directory %s ' % tree in command)
             self.assertGreater(final, max(modes))
             self.assertIn('--group nogroup --mode 750', calls[final][0])
+
+    def test_links_inside_the_folders_do_not_stop_the_repair(self):
+        # The repair no longer lists the folders to look for links: what is inside is never followed.
+        calls = self.plan(children=['/home/example.com/shop'])
+        self.assertFalse([command for command, user in calls if shlex.split(command)[0] == 'ls'])
+        self.assertEqual(2, sum('secureDirectoryOwner.py' in c and '--group nogroup --mode 750' in c for c, _ in calls))
+
+    def test_a_folder_that_is_itself_a_link_is_refused_before_anything_is_changed_in_it(self):
+        log = Mock()
+        calls = self.plan(links=('/home/example.com',), refused=True, log=log)
+        self.assertEqual(['test -L /home/example.com'], [command for command, user in calls])
+        self.assertIn('/home/example.com is a link', log.writeToFile.call_args[0][0])
+        calls = self.plan(links=('/home/example.com/public_html',), refused=True)
+        self.assertFalse(any('public_html' in command and not command.startswith('test -L') for command, user in calls))
+        calls = self.plan(children=['/home/example.com/shop'], links=('/home/example.com/shop',), refused=True)
+        self.assertFalse(any('/home/example.com/shop' in command and not command.startswith('test ') for command, user in calls))
+        self.assertIn(('chown -R -P examp1234:examp1234 /home/example.com/public_html', None), calls)
 
     def test_document_root_keeps_its_restricted_mode(self):
         commands = [command for command, user in self.plan()]

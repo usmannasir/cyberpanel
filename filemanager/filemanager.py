@@ -1100,6 +1100,10 @@ class FileManager:
         # commands only ever take ownership without following links, modes are set
         # by the site user itself, and the top directories are changed through
         # their own descriptors.
+        # A home, a document root or a child domain's folder that is itself a link
+        # is refused. Links inside them do not stop the repair: a restore that
+        # brought back a website with a link at the top of public_html used to
+        # end here without a word and left the site answering 403.
 
         website = Websites.objects.get(domain=domainName)
         externalApp = website.externalApp
@@ -1149,6 +1153,18 @@ class FileManager:
             # Keep the document root restricted: owner, web server group, 750.
             setDirectoryOwner(homePath, path, groupName, '750')
 
+        def isLink(path):
+            # Only the folder itself is asked about. Links inside it are the
+            # website's own business: nothing below follows them, so a folder
+            # that holds links is repaired like any other.
+            return ProcessUtilities.checkedExecutioner('test -L %s' % self.returnPathEnclosed(path)) == 1
+
+        def refused(path):
+            logging.writeToFile('Permission repair refused: %s is a link, not a folder.' % path)
+            return HttpResponse(json.dumps(
+                {'status': 0, 'logstatus': 0,
+                 'error_message': "Symlink attack."}))
+
         if ProcessUtilities.decideDistro() == ProcessUtilities.centos or ProcessUtilities.decideDistro() == ProcessUtilities.cent8:
             groupName = 'nobody'
         else:
@@ -1159,28 +1175,16 @@ class FileManager:
         homePath = '/home/%s' % domainName
         publicHtmlPath = '%s/public_html' % homePath
 
-        command = 'ls -la %s' % self.returnPathEnclosed(homePath)
-        result = ProcessUtilities.outputExecutioner(command)
-
-        if result.find('->') > -1:
-            final_json = json.dumps(
-                {'status': 0, 'logstatus': 0,
-                 'error_message': "Symlink attack."})
-            return HttpResponse(final_json)
+        if isLink(homePath):
+            return refused(homePath)
 
         # Set home directory ownership
         setDirectoryOwner('/home', homePath, externalApp)
 
         ### Sym link checks
 
-        command = 'ls -la %s' % self.returnPathEnclosed(publicHtmlPath)
-        result = ProcessUtilities.outputExecutioner(command)
-
-        if result.find('->') > -1:
-            final_json = json.dumps(
-                {'status': 0, 'logstatus': 0,
-                 'error_message': "Symlink attack."})
-            return HttpResponse(final_json)
+        if isLink(publicHtmlPath):
+            return refused(publicHtmlPath)
 
         repairTree(publicHtmlPath)
 
@@ -1193,13 +1197,7 @@ class FileManager:
                 logging.writeToFile('Permission repair skipped %s: the folder does not exist.' % childPath)
                 continue
 
-            command = 'ls -la %s' % self.returnPathEnclosed(childPath)
-            result = ProcessUtilities.outputExecutioner(command)
-
-            if result.find('->') > -1:
-                final_json = json.dumps(
-                    {'status': 0, 'logstatus': 0,
-                     'error_message': "Symlink attack."})
-                return HttpResponse(final_json)
+            if isLink(childPath):
+                return refused(childPath)
 
             repairTree(childPath)
