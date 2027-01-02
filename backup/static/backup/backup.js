@@ -258,6 +258,47 @@ app.controller('backupPlanNowOneClick', function($scope, $http) {
         }
     };
 
+    $scope.RemovePlan = function (id) {
+        if (!confirm('Remove this backup plan from this server? This is for a plan that has ended. ' +
+            'Its backup destination and the schedules that use it are removed from this server. ' +
+            'Backups already stored and your billing are not changed.')) {
+            return;
+        }
+
+        $scope.cyberpanelLoading = false;
+
+        var config = {
+            headers: {
+                'X-CSRFToken': getCookie('csrftoken')
+            }
+        };
+
+        $http.post('/backup/removeOneClickBackup', {id: id}, config).then(function (response) {
+            $scope.cyberpanelLoading = true;
+            if (response.data.status === 1) {
+                new PNotify({
+                    title: 'Success',
+                    text: 'The backup plan was removed from this server.',
+                    type: 'success'
+                });
+                window.location.reload();
+            } else {
+                new PNotify({
+                    title: 'Not removed',
+                    text: response.data.error_message,
+                    type: 'error'
+                });
+            }
+        }, function () {
+            $scope.cyberpanelLoading = true;
+            new PNotify({
+                title: 'Not removed',
+                text: 'Could not connect to server, please refresh this page',
+                type: 'error'
+            });
+        });
+    };
+
     $scope.ReconfigureSubscription = function(subscription) {
         $scope.cyberpanelLoading = false;
 

@@ -457,6 +457,28 @@
             font-size: 0.9375rem;
         }
         
+        .action-buttons .btn-remove {
+            padding: 0.5rem 1rem;
+            font-size: 0.9375rem;
+        }
+
+        .btn-remove {
+            background: transparent;
+            color: var(--danger-color, #dc2626);
+            border: 1px solid var(--danger-color, #dc2626);
+            border-radius: 8px;
+            font-weight: 500;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .btn-remove:hover {
+            background: var(--danger-color, #dc2626);
+            color: #fff;
+        }
+
         @keyframes fadeInDown {
             from {
                 opacity: 0;
@@ -720,6 +742,13 @@
                                                     {% trans "Deploy Account" %}
                                                 </button>
                                             {% endif %}
+                                            <button type="button"
+                                                    ng-click="RemovePlan('{{ plan.id }}')"
+                                                    class="btn-remove"
+                                                    title="{% trans "For a plan that has ended: removes it from this server" %}">
+                                                <i class="fas fa-trash"></i>
+                                                {% trans "Remove" %}
+                                            </button>
                                         </div>
                                     </td>
                                 </tr>
