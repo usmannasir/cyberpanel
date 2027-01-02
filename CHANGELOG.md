@@ -805,7 +805,11 @@ changing anything and leave one copy of each Python package in the panel.
   environment values or resource limits no longer stops the upgrade. For any
   other one the message names the file and the setting.
 - Thank you for the private security reports behind this update. Reported by
-  Epihack Bénin (epihack.site) and Deniz Bektaş (linkedin.com/in/denizbektas).
+  Epihack Bénin (epihack.site), Deniz Bektaş (linkedin.com/in/denizbektas),
+  0xPedrop (linkedin.com/in/0xpedrop), Sam Lazarus (Standard Output Pty Ltd),
+  Agit Isik (IOVA LTD, iova.co.uk), Takumasa Okamoto (Layer8, layer8.co.jp),
+  Baris Cihan (linkedin.com/in/baris-cihan), Indar Joko (github.com/indarjoko)
+  and Zed Myron Davatos (datsuraku147, datsuraku.org).
 
 ### Fixed later in build 22 (2027-01-02)
 - Security, e-mail marketing: the verification settings are saved only under
