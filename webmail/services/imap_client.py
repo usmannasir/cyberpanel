@@ -327,6 +327,15 @@ class IMAPClient:
             return None
 
         msg = email.message_from_bytes(raw) if isinstance(raw, bytes) else email.message_from_string(raw)
+        if not msg.is_multipart():
+            # A message that is nothing but a file: email_parser.py lists it as part 0.
+            from .email_parser import EmailParser
+            content_type = msg.get_content_type()
+            if str(part_id) == '0' and EmailParser.single_part_is_attachment(
+                    content_type, str(msg.get('Content-Disposition', ''))):
+                filename = self._decode_header_value(msg.get_filename() or 'attachment')
+                return (filename, content_type, msg.get_payload(decode=True))
+            return None
         part_idx = 0
         for part in msg.walk():
             content_type = part.get_content_type()
