@@ -116,7 +116,7 @@ class DKIMPublicKeyTests(unittest.TestCase):
         for name in ('Domains', 'Records', 'subprocess', 'ProcessUtilities', 'logging', 'DNS'):
             namespace[name] = MagicMock()
         namespace['Records'].objects.filter.return_value.count.return_value = 2
-        namespace['subprocess'].check_output.return_value = PUBLIC.encode()
+        namespace['DNS'].readDKIMPublicFile.return_value = PUBLIC
         namespace['DNS'].return_value.loadCFKeys.return_value = False
         namespace['ProcessUtilities'].decideDistro.return_value = 'other'
         extractor = MagicMock()
