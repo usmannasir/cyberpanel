@@ -548,6 +548,22 @@ class DNS:
                 "We had errors while creating DNS records for: " + domain + ". Error message: " + str(msg))
 
     @staticmethod
+    def readDKIMPublicFile(path):
+        """The text of the public half of a DKIM key.
+
+        On AlmaLinux, Rocky Linux and CloudLinux the keys folder is closed to
+        the panel's own account (root:opendkim, 750), so a page of the panel
+        cannot read the file itself: there it is read with privilege.
+        """
+        try:
+            with open(path) as handle:
+                return handle.read()
+        except PermissionError:
+            if os.geteuid() == 0:
+                raise
+        return ProcessUtilities.outputExecutioner('cat ' + shlex.quote(path))
+
+    @staticmethod
     def createDKIMRecords(domain):
         try:
 
@@ -561,9 +577,10 @@ class DNS:
 
             zone = Domains.objects.get(name=topLevelDomain)
 
+            if '/' in topLevelDomain or topLevelDomain.startswith('.'):
+                raise ValueError('Not a domain name: %s' % topLevelDomain)
             path = "/etc/opendkim/keys/" + topLevelDomain + "/default.txt"
-            command = "cat " + path
-            output = subprocess.check_output(shlex.split(command)).decode("utf-8")
+            output = DNS.readDKIMPublicFile(path)
             from plogical.dkimPublicKey import parse_dkim_public_key
             publicKey = '"' + parse_dkim_public_key(output) + '"'
 
